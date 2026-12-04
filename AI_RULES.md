@@ -1,7 +1,6 @@
 # GrindPeople AI Rules
 
 > Product type: PWA. **These are all the rules for this product; there is no shared rules file.** The product rules come first, then "Grind rules" and "PWA rules" at the end, which apply to all work here: read the whole file before starting. The product rules win on their own details.
-> The `.people` file (SQLite, optional `GRINDEN2` encryption) is also read and written by `../grind-people-mac`, and the two must stay byte-compatible. Check `../grind-people-mac/docs/people-file-format.md` before changing the schema, the format or the encryption (this includes the file password feature).
 
 ## 1. Stack
 
@@ -119,7 +118,7 @@ The PWAs are mostly maintained today: fix what is broken and keep changes small 
 ### Data and files
 
 - User data stays in the browser (IndexedDB, or in-memory `sql.js`) and in files the user saves. Read and write those files locally (File System Access API, with download/upload fallbacks where the browser lacks it). Never upload user files to a server.
-- When the user sets a file password, encrypt with Web Crypto AES-256-GCM in the `GRINDEN2` format, documented in `grind-people-mac/docs/people-file-format.md`.
+- When the user sets a file password, encrypt with Web Crypto AES-256-GCM in the `GRINDEN2` format, the same in all four apps (`MAGIC_BYTES` in `main.js`). Keep files saved by earlier versions readable.
 - Treat opened, dropped, pasted and shared data as untrusted: bound its size, validate it, wrap decryption and parsing (JSON, CSV) in `try...catch`, and fail with a toast or dialog that lets the user retry without reloading.
 - Track unsaved changes with `isDirty` / `setDirty()` and warn before the tab closes. Never rely on async work in `beforeunload` or `visibilitychange` to save data; the browser may kill it. Keep a draft of unsaved work in IndexedDB on debounced timers while the app is active. The draft is not the user's file; saving the file stays an explicit user action.
 - Passwords and other secrets never go in logs or URLs.
