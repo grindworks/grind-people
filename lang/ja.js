@@ -169,7 +169,7 @@ export default {
     "cmd.no_results": "「{0}」に一致するコマンドや連絡先は見つかりませんでした",
     "alert.multi_tab": "Peopleは既に別のタブまたはウィンドウで開かれています。\n\nデータ競合（バックアップの巻き戻り）を防ぐため、このタブでの編集は行わないでください。",
     "alert.http_title": "⚠️ セキュリティ警告 ⚠️",
-    "alert.http_desc": "現在のアクセス環境 (HTTP) では、ブラウザのセキュリティ制限によりファイルの読み書きや暗号化機能がブロックされます。\n\nGrindPeopleを正常に動作させるには、必ず「HTTPS」環境にアップロードするか、「localhost」で実行してください。",
+    "alert.http_desc": "現在のアクセス環境 (HTTP) では、ブラウザのセキュリティ制限によりファイルの読み書きや暗号化機能がブロックされます。\n\nPeopleを正常に動作させるには、必ず「HTTPS」環境にアップロードするか、「localhost」で実行してください。",
     "error.http_required": "エラー: HTTPS環境またはlocalhostでの実行が必要です",
     "alert.unsaved_changes": "未保存の変更があります",
     "error.unsupported_drop": "サポートされていないファイルです。.people または .csv 形式のファイルをドロップしてください。",

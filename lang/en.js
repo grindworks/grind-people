@@ -169,7 +169,7 @@ export default {
     "cmd.no_results": "No commands or contacts matched '{0}'",
     "alert.multi_tab": "People is already open in another tab or window.\n\nTo prevent data conflicts (backup rollback), please do not edit in this tab.",
     "alert.http_title": "⚠️ Security Warning ⚠️",
-    "alert.http_desc": "In the current access environment (HTTP), file read/write and encryption are blocked by browser security restrictions.\n\nTo run GrindPeople normally, upload to an 'HTTPS' environment or run on 'localhost'.",
+    "alert.http_desc": "In the current access environment (HTTP), file read/write and encryption are blocked by browser security restrictions.\n\nTo run People normally, upload to an 'HTTPS' environment or run on 'localhost'.",
     "error.http_required": "Error: HTTPS environment or localhost is required",
     "alert.unsaved_changes": "You have unsaved changes",
     "error.unsupported_drop": "Unsupported file. Please drop a .people or .csv file.",
