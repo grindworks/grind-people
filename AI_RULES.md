@@ -1,5 +1,7 @@
 # GrindPeople AI Rules
 
+> **The owner makes the rules, not the AI (2026-12-03).** Most lines here are short notes an AI wrote down from what the owner decided at a given time. A note is not a rule the AI can hold against the owner. Never cite a note to push back on what the owner asks, and never read a one-line note wider than the owner meant: a "not now" stays "not now". When a note seems to block a request, or its scope is unclear, say which note and ask the owner. Never over-generalize a one-off instruction or a single-app decision into a permanent series-wide prohibition (owner, 2026-12-07). Good apps and games come first; if a note gets in the way of a better product, propose dropping it.
+
 > Product type: PWA. **These are all the rules for this product; there is no shared rules file.** The product rules come first, then "Grind rules" and "PWA rules" at the end, which apply to all work here: read the whole file before starting. The product rules win on their own details.
 
 ## 1. Stack
@@ -34,25 +36,23 @@ These rules describe the current direction, not limits on the owner. When the ow
 
 ### 1. How Grind decides
 
-- Do one thing well. Remove before adding. When unsure, leave it out.
-- Calm, obvious operation and quiet design come before feature count.
-- Fix problems with better defaults, not more settings.
-- Users are busy people, not engineers. The main flows must work without reading instructions.
-- Propose a feature only when it passes these rules. Do not suggest anything outside a product's scope.
+- Build a great product for its genre (utility, pro tool, or game): prioritize genuine user value, delight, and clarity over rigid minimalism.
+- Prefer good defaults and obvious main flows so busy users can start without reading instructions.
+- Implement within the product's current scope (the product rules above); propose changes before writing out-of-scope code. When brainstorming product strategy, features, or monetization, feel free to propose ideas beyond the current scope.
 
 ### 2. Offline is peace
 
-Products that run on the user's device. A product whose job needs the network (a server, an online service) says so in its product rules.
-
-- Local-first: the user's data stays on their own device, in files they own. No account.
-- No automatic communication: no telemetry, analytics, crash reporting, update pings, external APIs, cloud services or built-in AI. Network use only on an explicit user action, and only where the product's rules allow it. Updates and purchases handled by the platform's own store are allowed.
-- No automatic or real-time sync. Moving data is an explicit export / import by the user.
-- Products hand data to each other and to other apps with standard formats (plain text, Markdown, HTML, CSV, vCard, PDF, images), never only a Grind-specific one.
-- No API keys and no paid or hosted services. Heavy work runs on the user's device, or uses "bring your own AI": the product makes a prompt the user pastes into their own AI tool.
+- What the motto means (owner, 2026-12-03): life away from the internet is peaceful (a game of tennis or pickleball), and an app of your own is calmer than a rented online service. It is about life, not a technical rule, and never means a network shutout.
+- The aim (owner, 2026-12-03): an app people trust as they trust the apps that come with their device, with nothing sent anywhere behind the user's back. When a feature needs the network, use it as a native app would; never make the app less convenient to stay offline. Never advertise the app as cut off from the network (「完全オフライン」, 「通信しない」, "no network", "no internet needed") in the app, a listing or the sites; the motto itself may be used. What a PWA loads after it is installed is in the PWA rules below.
+- Local-first: the user's data stays on their own device, in files they own. No mandatory account for local use.
+- Nothing behind the user's back: never send telemetry, analytics, tracking, crash reports, or user data/logs without the user's knowledge or consent. Updates and purchases handled by the platform's own store are fine.
+- Hand data to other apps in standard formats (plain text, Markdown, HTML, CSV, vCard, PDF, images), never only a Grind-specific one.
 
 ### 3. Stores and pricing
 
-- Pricing is decided per product and written in its product rules: free, paid upfront, a free trial, in-app purchase or subscription may all fit. Whatever the model, the user's own data stays readable and exportable without paying again.
+- **No naming other Grind apps in the UI (owner, 2026-12-06)**: each app stands completely on its own. Never name or reference other Grind series apps (GrindClip, GrindDrop, GrindDiff, GrindNotes, GrindFiles, GrindTasks, etc.) in the app's UI, empty states, tooltips, help guides, or store listing and screenshots. Internal docs and rules may still refer to them.
+- Pricing is decided per product and written in its product rules (owner, 2026-12-07): free, paid upfront, freemium, free trial, in-app purchase, subscription, or lifetime purchase may all fit. Whatever the model, the user's own data stays readable and exportable in standard formats without paying again.
+- What a listing sells (owner, 2026-12-03; widened to every app 2026-12-04): every app sells its features and how easy it is to use. Privacy points (sends nothing, no server, works offline, data stays local) never go in catch copy, even when true: the app name, subtitle, promotional text, headlines, the opening of a description, a site's hero or tagline. Such facts may appear only as plain facts in the description of a feature or in a privacy section. Never promise what the app cannot (§2: no "never connects", "secure", "leak-proof"). Never give an app a label such as one-coin (ワンコイン) or casual (カジュアル), in the docs, the sites or a listing (owner, 2026-12-03).
 - Store listings follow each store's own rules; the platform rules record what a store has rejected before.
 
 ### 4. Data safety
