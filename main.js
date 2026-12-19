@@ -253,7 +253,9 @@ function openDB() {
   });
 }
 
+// The draft belongs to the first tab; a tab opened later never writes, offers or clears it
 async function saveDraft(uints) {
+  if (hasAlerted) return;
   const idb = await openDB();
   const tx = idb.transaction(STORE_NAME, "readwrite");
   tx.objectStore(STORE_NAME).put(uints, "latest_draft");
@@ -264,6 +266,7 @@ async function saveDraft(uints) {
 }
 
 async function loadDraft() {
+  if (hasAlerted) return null;
   try {
     const idb = await openDB();
     const tx = idb.transaction(STORE_NAME, "readonly");
@@ -278,6 +281,7 @@ async function loadDraft() {
 }
 
 async function clearDraft() {
+  if (hasAlerted) return;
   try {
     const idb = await openDB();
     const tx = idb.transaction(STORE_NAME, "readwrite");
@@ -6026,6 +6030,12 @@ document.addEventListener("DOMContentLoaded", () => {
 // --- Prevent Data Conflict from Multi-tab Launch ---
 let hasAlerted = false;
 
+// Resolves once the UI language is loaded, so the multi-tab warning is not a raw key
+let resolveLanguageReady;
+const languageReady = new Promise((resolve) => {
+  resolveLanguageReady = resolve;
+});
+
 if (typeof BroadcastChannel !== "undefined") {
   const bc = new BroadcastChannel("grindpeople_app_channel");
 
@@ -6037,9 +6047,12 @@ if (typeof BroadcastChannel !== "undefined") {
       // If I am the tab that was opened later
       if (!hasAlerted) {
         hasAlerted = true;
+        await languageReady;
         await appAlert(window._t("alert.multi_tab"), window._t("error.warning_title"));
         document.body.style.opacity = "0.5";
         document.body.style.pointerEvents = "none";
+        // inert also blocks keyboard focus
+        document.body.inert = true;
       }
     }
   };
@@ -6366,6 +6379,7 @@ function setAllCustomRolesHidden(isHidden) {
 if (!window.isSecureContext) {
   document.addEventListener("DOMContentLoaded", async () => {
     await window.I18n.init(safeLocalStorageGet('app_lang') || navigator.language.split('-')[0]);
+    resolveLanguageReady();
     await appAlert(window._t("alert.http_desc"), window._t("alert.http_title"));
     showToast(
       window._t("error.http_required"),
@@ -6388,6 +6402,7 @@ if (!window.isSecureContext) {
 
     // Load language file asynchronously (Wait until completion)
     await window.I18n.init(savedLang);
+    resolveLanguageReady();
 
     initSQLite();
   });
@@ -6639,7 +6654,7 @@ document.addEventListener("visibilitychange", () => {
     }
 
     // 3. Emergency backup of committed latest DB to IndexedDB (Fail-safe)
-    if (isDirty && db) {
+    if (isDirty && db && !hasAlerted) {
       try {
         // [Add] Strictly prohibit plaintext backup if a password is set
         const currentPassword = document.getElementById("file-password").value;
