@@ -2995,21 +2995,21 @@ function updateOrCreateBlockElement(block, existingEl = null) {
     let roleDisp = `<input type="text" data-id="${item.id}" data-field="role" list="role-suggestions" value="${escapeHtml(roleStr)}" placeholder="${escapeHtml(window._t("placeholder.role"))}" spellcheck="false" autocomplete="off" 
 onfocus="this.dataset.old = this.value; this.value = ''; this.dataset.cleared = 'false'; if(typeof this.showPicker === 'function') this.showPicker();" 
 oninput="setDirty(true); this.dataset.cleared = (this.value === '') ? 'true' : 'false';" 
-onkeydown="if(event.key==='Backspace' || event.key==='Delete') this.dataset.cleared='true'; if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group/item').querySelector('[data-field=\\'memo\\']'));}" 
+onkeydown="if(event.key==='Backspace' || event.key==='Delete') this.dataset.cleared='true'; if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group\\\\/item').querySelector('[data-field=\\'memo\\']'));}" 
 onblur="if(this.value === '' && this.dataset.cleared !== 'true') this.value = this.dataset.old; updateRecord(${item.id}, 'role', this.value, this);" 
-class="text-base sm:text-xs text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded mr-2 outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary focus:bg-white cursor-text transition-colors hover:bg-slate-200 w-24 sm:w-32 shrink-0 text-center placeholder-slate-400">`;
+class="text-base sm:text-xs text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded mr-2 outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary focus:bg-white cursor-text transition-colors hover:bg-slate-200 w-22 sm:w-32 shrink-0 max-sm:flex-[1_1_88px] max-sm:max-w-34 max-md:order-4 sm:max-md:ml-11 text-center placeholder-slate-400 [&::-webkit-calendar-picker-indicator]:hidden!">`;
 
     itemsHtml += `
-      <div class="flex justify-between items-center px-4 sm:px-8 py-3.5 border-b border-slate-50 group/item hover:bg-slate-50/80 transition-colors">
-        <div class="flex items-center flex-1 min-w-0">
+      <div class="flex justify-between items-center max-md:flex-wrap max-md:gap-y-1.5 max-md:after:order-3 max-md:after:basis-full px-4 sm:px-8 py-3.5 border-b border-slate-50 group/item hover:bg-slate-50/80 transition-colors">
+        <div class="flex items-center flex-1 min-w-0 max-md:contents">
           ${avatarHtml}
           ${roleDisp}
-            <span data-id="${item.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group/item').querySelector('[data-field=\\'contact_info\\']'));}" onblur="updateRecord(${item.id}, 'memo', this.innerText, this)" class="select-text text-slate-700 font-medium block min-w-0 flex-1 truncate outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors empty:inline-block empty:min-w-16 empty:bg-slate-100 empty:before:text-slate-400 empty:before:text-xs empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.enter_name'))}">${escapeHtml(item.memo)}</span>
+            <span data-id="${item.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group\\\\/item').querySelector('[data-field=\\'contact_info\\']'));}" onblur="updateRecord(${item.id}, 'memo', this.innerText, this)" class="select-text text-slate-700 font-medium block min-w-0 flex-1 max-md:order-1 max-md:pl-0 truncate outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors empty:inline-block empty:min-w-16 empty:bg-slate-100 empty:before:text-slate-400 empty:before:text-xs empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.enter_name'))}">${escapeHtml(item.memo)}</span>
         </div>
-        <div class="flex items-center space-x-2 sm:space-x-4 ml-2 sm:ml-auto shrink-0 min-w-0">
+        <div class="flex items-center md:space-x-4 ml-auto shrink-0 min-w-0 max-md:contents">
           <!-- ★ This is the contact display field for existing members -->
-          <span data-id="${item.id}" data-field="contact_info" contenteditable="true" inputmode="email" autocapitalize="off" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" onblur="updateRecord(${item.id}, 'contact_info', this.innerText, this)" class="select-text font-mono text-base sm:text-sm tracking-tight text-slate-600 outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors block truncate max-w-[120px] sm:max-w-[220px] empty:inline-block empty:min-w-20 empty:bg-slate-100 empty:before:text-slate-300 empty:before:text-xs empty:before:font-sans empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.tel_email_short'))}">${escapeHtml(item.contact_info || "")}</span>
-          <div class="flex items-center space-x-1 md:opacity-0 md:group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity">
+          <span data-id="${item.id}" data-field="contact_info" contenteditable="true" inputmode="email" autocapitalize="off" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" onblur="updateRecord(${item.id}, 'contact_info', this.innerText, this)" class="select-text font-mono text-base sm:text-sm tracking-tight text-slate-600 outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors block truncate max-w-[62%] md:max-w-[220px] max-md:order-2 max-md:min-w-0 max-md:pr-0 empty:inline-block empty:min-w-20 empty:bg-slate-100 empty:before:text-slate-300 empty:before:text-xs empty:before:font-sans empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.tel_email_short'))}">${escapeHtml(item.contact_info || "")}</span>
+          <div class="flex items-center space-x-1 max-md:order-5 max-md:ml-auto max-md:-mr-2 md:opacity-0 md:group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity">
             <!-- ★ Expanded touch target (p-2) -->
             <button tabindex="-1" onclick="shareContact(${item.id})" aria-label="${window._t("aria.share")}" class="text-slate-300 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded p-2 transition-colors" title="${window._t("title.share_vcard")}">
               <svg class="w-4 h-4"><use href="#icon-share"></use></svg>
@@ -3038,24 +3038,24 @@ class="text-base sm:text-xs text-slate-600 bg-slate-100 border border-slate-200 
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden transition-all hover:border-slate-300 hover:shadow-md">
 
     <!-- ★ Removed sticky-related classes that caused layout breakage, restoring the original safe flow -->
-    <div onclick="toggleBlock(${block.id})" class="bg-slate-50/50 px-4 sm:px-8 py-5 border-b border-slate-100 flex justify-between items-start transition-colors cursor-pointer select-none group/header hover:bg-slate-100">
+    <div onclick="toggleBlock(${block.id})" class="bg-slate-50/50 px-4 sm:px-8 py-5 border-b border-slate-100 flex justify-between items-start max-sm:flex-wrap max-sm:items-center max-sm:gap-y-1 max-sm:after:order-3 max-sm:after:basis-full transition-colors cursor-pointer select-none group/header hover:bg-slate-100">
 
-      <div class="flex flex-col overflow-hidden w-full">
-        <div class="flex items-center gap-3">
+      <div class="flex flex-col overflow-hidden w-full max-sm:contents">
+        <div class="flex items-center gap-3 max-sm:order-1 max-sm:flex-1 max-sm:min-w-0">
           <svg id="block-icon-${block.id}" class="w-5 h-5 text-slate-400 transition-transform duration-200 shrink-0" style="transform: ${iconRotation};"><use href="#icon-chevron-down"></use></svg>
           <!-- ★ Prevent iOS focus bug using select-text -->
           <h2 data-id="${block.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); const form = document.getElementById('block-form-${block.id}'); if(form){ window.focusAndSelectAll(form.querySelector('.item-memo')); } else { this.blur(); } }" onblur="updateRecord(${block.id}, 'memo', this.innerText, this)" class="select-text text-xl font-extrabold text-slate-900 tracking-tight outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 px-1 rounded cursor-text truncate transition-colors empty:inline-block empty:min-w-24 empty:bg-slate-200 empty:before:text-slate-400 empty:before:text-sm empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.group_name'))}">${escapeHtml(block.memo)}</h2>
         </div>
 
         <!-- ★ Dedicated tag input field -->
-        <div class="flex items-center gap-1.5 mt-1.5 ml-8 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity" onclick="event.stopPropagation()">
+        <div class="flex items-center gap-1.5 sm:mt-1.5 sm:ml-8 max-sm:order-4 max-sm:min-w-0 max-sm:grow max-sm:basis-[calc(100%-190px)] max-sm:pl-1 opacity-60 hover:opacity-100 focus-within:opacity-100 transition-opacity" onclick="event.stopPropagation()">
           <svg class="w-3.5 h-3.5 text-slate-400 shrink-0"><use href="#icon-tag"></use></svg>
           <input type="text" data-id="${block.id}" data-field="tags" list="tag-suggestions" spellcheck="false" autocomplete="off" value="${escapeHtml(block.tags || "")}" placeholder="${escapeHtml(window._t("placeholder.add_tag"))}" onclick="if(typeof this.showPicker === 'function') this.showPicker();" oninput="setDirty(true)" onblur="updateRecord(${block.id}, 'tags', this.value, this)" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" class="bg-transparent border-0 focus:ring-0 p-0 text-base sm:text-xs text-slate-500 placeholder-slate-300 w-full outline-none font-medium">
         </div>
       </div>
-      <div class="flex items-center shrink-0">
-        <div class="font-bold tabular-nums tracking-tight text-slate-900 text-lg"><span id="block-total-${block.id}">${blockTotal}</span> <span class="text-slate-400 text-sm font-sans">${window._t("unit.people")}</span></div>
-        <div class="flex items-center pl-2 border-l border-slate-200/50 ml-4 shrink-0 h-10 sm:h-8 gap-1">
+      <div class="flex items-center shrink-0 max-sm:contents">
+        <div class="font-bold tabular-nums tracking-tight text-slate-900 text-lg max-sm:order-2 max-sm:ml-2"><span id="block-total-${block.id}">${blockTotal}</span> <span class="text-slate-400 text-sm font-sans">${window._t("unit.people")}</span></div>
+        <div class="flex items-center sm:pl-2 sm:border-l border-slate-200/50 max-sm:order-5 max-sm:-mr-2 sm:ml-4 shrink-0 h-10 sm:h-8 gap-1">
           <!-- ★ Safely integrated Template Save button here without overflowing -->
           <button onclick="event.stopPropagation(); saveTemplate(${block.id})" aria-label="${window._t("aria.save_tpl")}" class="w-10 h-10 sm:w-8 sm:h-8 flex items-center justify-center rounded text-slate-300 hover:bg-primary/10 hover:text-primary hover:shadow-[0_0_10px_rgba(15,98,254,0.2)] md:opacity-0 md:group-hover/block:opacity-100 focus:opacity-100 focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all cursor-pointer" title="${window._t("title.save_tpl")}">
             <svg class="w-5 h-5"><use href="#icon-squares-plus"></use></svg>
@@ -3091,7 +3091,7 @@ onfocus="this.dataset.old = this.value; this.value = ''; this.dataset.cleared = 
 oninput="setDirty(true); this.dataset.cleared = (this.value === '') ? 'true' : 'false';" 
 onkeydown="if(event.key==='Backspace' || event.key==='Delete') this.dataset.cleared='true'; if(event.key==='Enter'){ if(event.isComposing) { return; } event.preventDefault();this.closest('form').querySelector('.item-memo').focus();}" 
 onblur="if(this.value === '' && this.dataset.cleared !== 'true') this.value = this.dataset.old;" 
-class="item-role bg-transparent border-0 focus:ring-0 p-0 text-slate-600 placeholder-slate-400 w-24 sm:w-32 shrink-0 text-base sm:text-sm outline-none text-center min-w-0">
+class="item-role [&::-webkit-calendar-picker-indicator]:hidden! bg-transparent border-0 focus:ring-0 p-0 text-slate-600 placeholder-slate-400 w-24 sm:w-32 shrink-0 text-base sm:text-sm outline-none text-center min-w-0">
         </div>
 
         <div class="flex items-center gap-2 sm:gap-3 w-full sm:w-auto sm:flex-1 pl-6 mt-2 sm:mt-0 min-w-0 border-l border-slate-200/50 sm:pl-3 relative group/paste">
