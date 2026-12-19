@@ -344,10 +344,10 @@ function setDirty(state) {
           const dot = badge.querySelector("span");
           if (dot) {
             // Briefly flash green to provide a sense of security
-            dot.classList.replace("bg-orange-500", "bg-green-400");
+            dot.classList.replace("bg-amber-500", "bg-emerald-400");
             dot.classList.replace(
-              "shadow-[0_0_8px_var(--color-orange-500)]",
-              "shadow-[0_0_8px_var(--color-green-400)]",
+              "shadow-[0_0_8px_var(--color-amber-500)]",
+              "shadow-[0_0_8px_var(--color-emerald-400)]",
             );
             setTimeout(() => {
               // Fade out afterwards (unless new edits arrived in the meantime)
@@ -355,10 +355,10 @@ function setDirty(state) {
                 badge.classList.add("hidden");
                 badge.classList.remove("flex");
               }
-              dot.classList.replace("bg-green-400", "bg-orange-500");
+              dot.classList.replace("bg-emerald-400", "bg-amber-500");
               dot.classList.replace(
-                "shadow-[0_0_8px_var(--color-green-400)]",
-                "shadow-[0_0_8px_var(--color-orange-500)]",
+                "shadow-[0_0_8px_var(--color-emerald-400)]",
+                "shadow-[0_0_8px_var(--color-amber-500)]",
               );
             }, 800);
           }
@@ -1618,7 +1618,7 @@ function executeVCardImport(contacts) {
     showToast(
       window._t("toast.import", importedCount) +
         (skipCount > 0 ? window._t("toast.skipped_dup", skipCount) : ""),
-      '<span class="text-green-400">✨</span>',
+      '<span class="text-emerald-400">✨</span>',
     );
   } catch (err) {
     db.run("ROLLBACK;");
@@ -1708,7 +1708,7 @@ async function initSQLite() {
 
         showToast(
           window._t("toast.restored"),
-          '<span class="text-orange-400">↺</span>',
+          '<span class="text-amber-400">↺</span>',
         );
       } catch (dbError) {
         console.error("Failed to restore the draft.", dbError);
@@ -1744,7 +1744,7 @@ async function initSQLite() {
         );
       `);
       migrateDatabase();
-      showToast(window._t("toast.sqlite_ready"), '<span class="text-green-400">●</span>');
+      showToast(window._t("toast.sqlite_ready"), '<span class="text-emerald-400">●</span>');
     }
 
     // Hide SQLite engine loading indicator
@@ -1905,7 +1905,7 @@ function addItem(parentId, memo, contactInfo, dateStr, roleStr) {
     if (dateStr > todayStr) {
       showToast(
         window._t("toast.future_date"),
-        '<span class="text-orange-400">⚠️</span>',
+        '<span class="text-amber-400">⚠️</span>',
         "warning",
       );
     }
@@ -2015,14 +2015,14 @@ function autoSuggestRole(memoInput) {
 
         // (Bonus) Micro-interaction: briefly change color so user notices auto-fill
         roleInput.classList.add(
-          "!bg-purple-100",
-          "!text-purple-700",
+          "!bg-primary-100",
+          "!text-primary-hover",
           "transition-colors",
         );
         setTimeout(
           () =>
             roleInput.classList.remove(
-              "!bg-purple-100", "!text-purple-700",
+              "!bg-primary-100", "!text-primary-hover",
             ),
           1000,
         );
@@ -2722,7 +2722,7 @@ function renderData(focusBlockId = null) {
            </p>
            <p class="opacity-80">${window._t("empty.browser_rec_desc")}</p>
          </div>`
-      : `<div class="mt-8 flex flex-col items-center gap-1.5 text-[11px] text-orange-600 bg-orange-50 px-4 py-2.5 rounded-xl border border-orange-200">
+      : `<div class="mt-8 flex flex-col items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 px-4 py-2.5 rounded-xl border border-amber-200">
            <p class="font-bold flex items-center gap-1 text-xs">
              ${window._t("empty.browser_warn_title")}
            </p>
@@ -3004,11 +3004,11 @@ class="text-base sm:text-xs text-slate-600 bg-slate-100 border border-slate-200 
         <div class="flex items-center flex-1 min-w-0">
           ${avatarHtml}
           ${roleDisp}
-            <span data-id="${item.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group/item').querySelector('[data-field=\\'contact_info\\']'));}" onblur="updateRecord(${item.id}, 'memo', this.innerText, this)" class="select-text text-slate-700 font-medium block min-w-0 flex-1 truncate outline-none focus:bg-blue-50 focus:ring-2 focus:ring-blue-200 px-1 rounded cursor-text transition-colors empty:inline-block empty:min-w-16 empty:bg-slate-100 empty:before:text-slate-400 empty:before:text-xs empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.enter_name'))}">${escapeHtml(item.memo)}</span>
+            <span data-id="${item.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group/item').querySelector('[data-field=\\'contact_info\\']'));}" onblur="updateRecord(${item.id}, 'memo', this.innerText, this)" class="select-text text-slate-700 font-medium block min-w-0 flex-1 truncate outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors empty:inline-block empty:min-w-16 empty:bg-slate-100 empty:before:text-slate-400 empty:before:text-xs empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.enter_name'))}">${escapeHtml(item.memo)}</span>
         </div>
         <div class="flex items-center space-x-2 sm:space-x-4 ml-2 sm:ml-auto shrink-0 min-w-0">
           <!-- ★ This is the contact display field for existing members -->
-          <span data-id="${item.id}" data-field="contact_info" contenteditable="true" inputmode="email" autocapitalize="off" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" onblur="updateRecord(${item.id}, 'contact_info', this.innerText, this)" class="select-text font-mono text-base sm:text-sm tracking-tight text-slate-600 outline-none focus:bg-blue-50 focus:ring-2 focus:ring-blue-200 px-1 rounded cursor-text transition-colors block truncate max-w-[120px] sm:max-w-[220px] empty:inline-block empty:min-w-20 empty:bg-slate-100 empty:before:text-slate-300 empty:before:text-xs empty:before:font-sans empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.tel_email_short'))}">${escapeHtml(item.contact_info || "")}</span>
+          <span data-id="${item.id}" data-field="contact_info" contenteditable="true" inputmode="email" autocapitalize="off" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" onblur="updateRecord(${item.id}, 'contact_info', this.innerText, this)" class="select-text font-mono text-base sm:text-sm tracking-tight text-slate-600 outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors block truncate max-w-[120px] sm:max-w-[220px] empty:inline-block empty:min-w-20 empty:bg-slate-100 empty:before:text-slate-300 empty:before:text-xs empty:before:font-sans empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.tel_email_short'))}">${escapeHtml(item.contact_info || "")}</span>
           <div class="flex items-center space-x-1 md:opacity-0 md:group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity">
             <!-- ★ Expanded touch target (p-2) -->
             <button tabindex="-1" onclick="shareContact(${item.id})" aria-label="${window._t("aria.share")}" class="text-slate-300 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded p-2 transition-colors" title="${window._t("title.share_vcard")}">
@@ -3424,7 +3424,7 @@ function duplicateRecord(id) {
       setDirty(true);
       renderData();
 
-      showToast(window._t("toast.duplicated"), '<span class="text-green-400">📋</span>');
+      showToast(window._t("toast.duplicated"), '<span class="text-emerald-400">📋</span>');
 
       requestAnimationFrame(() => {
         const newMemoEl = document.querySelector(`span[data-id="${newId}"][data-field="memo"]`);
@@ -3551,17 +3551,17 @@ async function savePeopleFile(isSaveAs = false) {
           iconSvg.setAttribute("data-animating", "true");
           const originalUse = `<use href="#icon-save"></use>`;
           iconSvg.innerHTML = `<use href="#icon-check"></use>`;
-          iconSvg.classList.add("text-green-500", "scale-125", "drop-shadow-[0_0_8px_rgba(34,197,94,0.8)]");
-          saveBtn.classList.add("ring-2", "ring-green-500/40", "bg-green-50", "shadow-[0_0_15px_rgba(34,197,94,0.3)]");
+          iconSvg.classList.add("text-emerald-500", "scale-125", "drop-shadow-[0_0_8px_rgba(16,185,129,0.8)]");
+          saveBtn.classList.add("ring-2", "ring-emerald-500/40", "bg-emerald-50", "shadow-[0_0_15px_rgba(16,185,129,0.3)]");
 
           setTimeout(() => {
             iconSvg.innerHTML = originalUse;
-            iconSvg.classList.remove("text-green-500", "scale-125", "drop-shadow-[0_0_8px_rgba(34,197,94,0.8)]");
+            iconSvg.classList.remove("text-emerald-500", "scale-125", "drop-shadow-[0_0_8px_rgba(16,185,129,0.8)]");
             saveBtn.classList.remove(
               "ring-2",
-              "ring-green-500/40",
-              "bg-green-50",
-              "shadow-[0_0_15px_rgba(34,197,94,0.3)]"
+              "ring-emerald-500/40",
+              "bg-emerald-50",
+              "shadow-[0_0_15px_rgba(16,185,129,0.3)]"
             );
             iconSvg.removeAttribute("data-animating");
           }, 1500);
@@ -3606,7 +3606,7 @@ async function savePeopleFile(isSaveAs = false) {
         }
         showToast(
           window._t("toast.downloaded", escapeHtml(a.download)),
-          '<span class="text-green-400">💾</span>',
+          '<span class="text-emerald-400">💾</span>',
         );
         showSaveSuccessFeedback();
         lastSavedPasswordHash = currentPasswordHash;
@@ -3644,7 +3644,7 @@ async function savePeopleFile(isSaveAs = false) {
 
     showToast(
       window._t("toast.saved_to", escapeHtml(fileHandle.name)),
-      '<span class="text-green-400">💾</span>',
+      '<span class="text-emerald-400">💾</span>',
     );
     showSaveSuccessFeedback();
     lastSavedPasswordHash = currentPasswordHash;
@@ -3783,7 +3783,7 @@ async function processFileHandle(handle) {
 
     showToast(
       window._t("toast.file_loaded", escapeHtml(file.name)),
-      '<span class="text-blue-400">📂</span>',
+      '<span class="text-primary-100">📂</span>',
     );
 
     renderData();
@@ -4311,7 +4311,7 @@ function exportQRCoderCSV() {
   downloadCSVFile(csv, baseName);
   showToast(
     window._t("toast.qrcoder_csv", rows.length - 1),
-    '<span class="text-green-400">✔</span>',
+    '<span class="text-emerald-400">✔</span>',
   );
 }
 
@@ -4527,16 +4527,16 @@ function renderCSVPreview() {
     let badgeClass = "bg-slate-200 text-slate-500";
     if (i === mapDate) {
       label = window._t("label.date");
-      badgeClass = "bg-blue-100 text-blue-700";
+      badgeClass = "bg-primary-100 text-primary-hover";
     } else if (i === mapRole) {
       label = window._t("label.role_title");
-      badgeClass = "bg-purple-100 text-purple-700";
+      badgeClass = "bg-primary-100 text-primary-hover";
     } else if (i === mapMemo) {
       label = window._t("label.memo");
-      badgeClass = "bg-green-100 text-green-700";
+      badgeClass = "bg-primary-100 text-primary-hover";
     } else if (i === mapContact) {
       label = window._t("label.contact");
-      badgeClass = "bg-orange-100 text-orange-700";
+      badgeClass = "bg-primary-100 text-primary-hover";
     }
 
     if (label) {
@@ -4758,7 +4758,7 @@ async function executeCSVImport() {
     const msg =
       window._t("toast.import", successCount) +
       (skipCount > 0 ? window._t("toast.skipped_dup", skipCount) : "");
-    showToast(msg, '<span class="text-green-400">✨</span>');
+    showToast(msg, '<span class="text-emerald-400">✨</span>');
   } catch (err) {
     db.run("ROLLBACK;");
     showToast(window._t("error.import_fail"), "⚠️", "error");
@@ -5286,7 +5286,7 @@ function saveContactDetail() {
     setDirty(true);
     closeContactDetail(false);
     renderData();
-    showToast(window._t("toast.detail_saved"), '<span class="text-green-400">✔</span>');
+    showToast(window._t("toast.detail_saved"), '<span class="text-emerald-400">✔</span>');
 
   } catch (e) {
     db.run("ROLLBACK;"); // 🔴 Revert to original state on failure
@@ -5388,7 +5388,7 @@ function exportPlatformCSV(platform) {
   downloadCSVFile(csv, baseName);
   showToast(
     window._t(isGoogle ? "toast.google_csv" : "toast.outlook_csv", rows.length - 1),
-    '<span class="text-green-400">✔</span>',
+    '<span class="text-emerald-400">✔</span>',
   );
 }
 
@@ -5502,43 +5502,43 @@ function getBaseCommands() {
     },
     {
       id: "import_vcf",
-      icon: '<svg class="w-5 h-5 text-green-500"><use href="#icon-import"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-import"></use></svg>',
       title: window._t("cmd.import_vcf"),
       action: () => document.getElementById("vcf-input").click(),
     },
     {
       id: "import_csv",
-      icon: '<svg class="w-5 h-5 text-blue-500"><use href="#icon-import"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-import"></use></svg>',
       title: window._t("cmd.import_csv"),
       action: () => document.getElementById("csv-input").click(),
     },
     {
       id: "export_google",
-      icon: '<svg class="w-5 h-5 text-red-500"><use href="#icon-export"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-export"></use></svg>',
       title: window._t("cmd.export_google"),
       action: () => exportPlatformCSV("google"),
     },
     {
       id: "export_outlook",
-      icon: '<svg class="w-5 h-5 text-blue-600"><use href="#icon-export"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-export"></use></svg>',
       title: window._t("cmd.export_outlook"),
       action: () => exportPlatformCSV("outlook"),
     },
     {
       id: "export_qrcoder",
-      icon: '<svg class="w-5 h-5 text-emerald-500"><use href="#icon-export"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-export"></use></svg>',
       title: window._t("cmd.export_qrcoder"),
       action: () => exportCSV("qrcoder_csv"),
     },
     {
       id: "export_vcard",
-      icon: '<svg class="w-5 h-5 text-purple-500"><use href="#icon-export"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-export"></use></svg>',
       title: window._t("cmd.export_vcard"),
       action: () => exportVCard(),
     },
     {
       id: "edit_dict",
-      icon: '<svg class="w-5 h-5 text-amber-500"><use href="#icon-pencil"></use></svg>',
+      icon: '<svg class="w-5 h-5"><use href="#icon-pencil"></use></svg>',
       title: window._t("dict_edit.title"),
       action: () => showRoleDictEditor(),
     },
@@ -5587,7 +5587,7 @@ function getDynamicCommands() {
           // Insert command
           dynamicCommands.push({
             id: `tpl_insert_${row[0]}`,
-            icon: '<svg class="w-5 h-5 text-amber-500"><use href="#icon-sparkles"></use></svg>',
+            icon: '<svg class="w-5 h-5"><use href="#icon-sparkles"></use></svg>',
             title: window._t("cmd.insert_tpl", escapeHtml(row[1])),
             action: () => insertTemplate(row[0]),
           });
@@ -5660,12 +5660,12 @@ function getFilteredCommands(query) {
 
           if (contact && contact.includes('@')) {
             badgeText = "Email";
-            badgeClass = "bg-emerald-500/10 text-emerald-600 border-emerald-500/20";
-            iconHtml = '<svg class="w-5 h-5 text-emerald-500"><use href="#icon-envelope"></use></svg>';
+            badgeClass = "bg-primary/10 text-primary border-primary/20";
+            iconHtml = '<svg class="w-5 h-5 text-primary"><use href="#icon-envelope"></use></svg>';
           } else if (contact && contact.trim() !== "") {
             badgeText = "Call";
-            badgeClass = "bg-green-500/10 text-green-600 border-green-500/20";
-            iconHtml = '<svg class="w-5 h-5 text-green-500"><use href="#icon-phone"></use></svg>';
+            badgeClass = "bg-primary/10 text-primary border-primary/20";
+            iconHtml = '<svg class="w-5 h-5 text-primary"><use href="#icon-phone"></use></svg>';
           }
 
           // Contact actions (Add only 1 row per person)
