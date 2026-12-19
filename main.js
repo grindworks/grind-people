@@ -366,7 +366,7 @@ function setDirty(state) {
       } catch (e) {
         console.error("Draft save failed", e);
         // Show a warning toast if backup fails due to quota limit
-        showToast("Backup failed. Check device storage.", "⚠️", "warning");
+        showToast(window._t("error.backup_fail"), "⚠️", "warning");
       } finally {
         // Release timer after save completion (do not clobber a newer timer scheduled meanwhile)
         if (draftTimer === timerId) draftTimer = null;
@@ -872,6 +872,19 @@ document.addEventListener("paste", async (e) => {
 const MAGIC_BYTES = new TextEncoder().encode("GRINDEN2"); // Latest spec (600k iterations)
 const MAGIC_BYTES_LEGACY = new TextEncoder().encode("GRINDENC"); // Past spec (100k iterations)
 
+// File passwords are NFC-normalized, so the same text typed on another device gives the same key
+const MIN_FILE_PASSWORD_LENGTH = 8;
+
+function normalizePassword(password) {
+  return String(password || "").normalize("NFC");
+}
+
+// Files saved before normalization may use the password exactly as it was typed (composed or decomposed)
+function passwordCandidates(password) {
+  const typed = String(password || "");
+  return [...new Set([typed.normalize("NFC"), typed, typed.normalize("NFD")])];
+}
+
 async function deriveKey(password, salt, iterations = 600000) {
   const enc = new TextEncoder();
   const keyMaterial = await window.crypto.subtle.importKey(
@@ -890,7 +903,8 @@ async function deriveKey(password, salt, iterations = 600000) {
   );
 }
 
-async function encryptData(data, password) {
+async function encryptData(data, rawPassword) {
+  const password = normalizePassword(rawPassword);
   const salt = window.crypto.getRandomValues(new Uint8Array(16));
   const iv = window.crypto.getRandomValues(new Uint8Array(12));
   // Use OWASP-recommended 600k iterations for new encryption
@@ -914,7 +928,20 @@ async function encryptData(data, password) {
   return result;
 }
 
+// Open with a typed password, including files saved before normalization
 async function decryptData(encryptedData, password) {
+  let lastError = null;
+  for (const candidate of passwordCandidates(password)) {
+    try {
+      return await decryptWithExactPassword(encryptedData, candidate);
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+async function decryptWithExactPassword(encryptedData, password) {
   const magic = encryptedData.slice(0, 8);
   const magicStr = new TextDecoder().decode(magic);
   const isEncryptedV2 = magicStr === "GRINDEN2";
@@ -1207,24 +1234,19 @@ function setContactField(
   const safeVal = fieldValue !== null && fieldValue !== undefined ? String(fieldValue) : "";
   if (!db || !safeVal.trim()) return;
   
-  try {
-    db.run(
-      "INSERT OR REPLACE INTO contact_fields (record_id, field_key, field_value, field_type, sort_order) VALUES (?, ?, ?, ?, ?)",
-      [recordId, fieldKey, safeVal.trim(), fieldType, sortOrder],
-    );
-  } catch (e) {
-    console.error("setContactField:", e);
-  }
+  // Errors are not caught here: the caller's transaction must roll back, never commit a partial contact
+  db.run(
+    "INSERT OR REPLACE INTO contact_fields (record_id, field_key, field_value, field_type, sort_order) VALUES (?, ?, ?, ?, ?)",
+    [recordId, fieldKey, safeVal.trim(), fieldType, sortOrder],
+  );
 }
 
 function clearContactFieldsByKey(recordId, fieldKey) {
   if (!db) return;
-  try {
-    db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = ?", [
-      recordId,
-      fieldKey,
-    ]);
-  } catch (e) {}
+  db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = ?", [
+    recordId,
+    fieldKey,
+  ]);
 }
 
 // vCard Parser: vCard text -> Record array
@@ -1643,6 +1665,7 @@ async function initSQLite() {
               Uints = await decryptData(encryptedOriginal, password);
               success = true;
               if (password) {
+                password = normalizePassword(password);
                 document.getElementById("file-password").value = password;
                 lastSavedPasswordHash = await sha256(password);
               }
@@ -1752,7 +1775,7 @@ async function initSQLite() {
     if (errorScreen) {
       const errorMsgEl = errorScreen.querySelector("p");
       if (errorMsgEl)
-        errorMsgEl.innerHTML = window._t("error.sqlite_fatal", `<span class="text-xs text-red-500 font-mono bg-red-50 p-2 rounded inline-block text-left overflow-auto max-h-32 my-2 border border-red-200">${escapeHtml(err.message || err.toString())}</span>`);
+        errorMsgEl.innerHTML = window._t("error.sqlite_fatal");
       errorScreen.classList.remove("hidden");
       errorScreen.classList.add("flex");
     }
@@ -1944,7 +1967,7 @@ function renderMemoSuggestions() {
     // Get deduplicated past memos that are not parent blocks (parent_id IS NOT NULL) in recently used order
     // Adopt safe writing style in SQLite (GROUP BY + MAX)
     const res = db.exec(
-      "SELECT memo FROM records WHERE parent_id IS NOT NULL AND memo != '' GROUP BY memo ORDER BY MAX(id) DESC",
+      "SELECT memo FROM records WHERE parent_id IS NOT NULL AND memo != '' GROUP BY memo ORDER BY MAX(id) DESC LIMIT 100",
     );
     datalist.innerHTML = "";
     if (res.length > 0) {
@@ -2059,42 +2082,53 @@ function updateRecord(id, field, newValue, element) {
     if (checkStmt) checkStmt.free();
   }
 
-  let stmt;
+  // The record and its contact fields change together or not at all
+  db.run("BEGIN TRANSACTION;");
   try {
-    stmt = db.prepare(`UPDATE records SET ${field} = ? WHERE id = ?`);
-    stmt.run([val, id]);
-  } finally {
-    if (stmt) stmt.free();
-  }
+    let stmt;
+    try {
+      stmt = db.prepare(`UPDATE records SET ${field} = ? WHERE id = ?`);
+      stmt.run([val, id]);
+    } finally {
+      if (stmt) stmt.free();
+    }
 
-  // Complete synchronization with EAV table (contact_fields)
-  if (field === "role") {
-    clearContactFieldsByKey(id, "job_title");
-    if (val) setContactField(id, "job_title", val, "other", 0);
-  } else if (field === "contact_info") {
-    // 💡 Fix: Identify the type from the safely backed up previous value to avoid accidentally deleting the other contact
-    const oldVal = oldValForEAV;
-    // Smart Paste writes "email / phone"; split it unless a kind repeats, then keep the whole value
-    const classify = (v) => {
-      const parts = String(v || "")
-        .split(/\s+\/\s+/)
-        .map((x) => x.trim())
-        .filter(Boolean)
-        .map((x) => ({ key: x.includes("@") ? "email" : "phone", value: x }));
-      const kinds = new Set(parts.map((x) => x.key));
-      if (parts.length > 1 && kinds.size === parts.length) return parts;
-      const whole = String(v || "").trim();
-      return whole ? [{ key: whole.includes("@") ? "email" : "phone", value: whole }] : [];
-    };
-    const oldParts = classify(oldVal);
-    const newParts = classify(val);
-    const touchedKeys = new Set([...oldParts, ...newParts].map((x) => x.key));
-    for (const k of touchedKeys) {
-      db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = ? AND sort_order = 0", [id, k]);
+    // Complete synchronization with EAV table (contact_fields)
+    if (field === "role") {
+      clearContactFieldsByKey(id, "job_title");
+      if (val) setContactField(id, "job_title", val, "other", 0);
+    } else if (field === "contact_info") {
+      // 💡 Fix: Identify the type from the safely backed up previous value to avoid accidentally deleting the other contact
+      const oldVal = oldValForEAV;
+      // Smart Paste writes "email / phone"; split it unless a kind repeats, then keep the whole value
+      const classify = (v) => {
+        const parts = String(v || "")
+          .split(/\s+\/\s+/)
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .map((x) => ({ key: x.includes("@") ? "email" : "phone", value: x }));
+        const kinds = new Set(parts.map((x) => x.key));
+        if (parts.length > 1 && kinds.size === parts.length) return parts;
+        const whole = String(v || "").trim();
+        return whole ? [{ key: whole.includes("@") ? "email" : "phone", value: whole }] : [];
+      };
+      const oldParts = classify(oldVal);
+      const newParts = classify(val);
+      const touchedKeys = new Set([...oldParts, ...newParts].map((x) => x.key));
+      for (const k of touchedKeys) {
+        db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = ? AND sort_order = 0", [id, k]);
+      }
+      for (const part of newParts) {
+        setContactField(id, part.key, part.value, part.key === "email" ? "work" : "mobile", 0);
+      }
     }
-    for (const part of newParts) {
-      setContactField(id, part.key, part.value, part.key === "email" ? "work" : "mobile", 0);
-    }
+    db.run("COMMIT;");
+  } catch (e) {
+    db.run("ROLLBACK;");
+    console.error("Failed to update record:", e);
+    showToast(window._t("error.record_save_fail"), "⚠️", "error");
+    renderData();
+    return;
   }
 
   // ★ Automatic cleanup of ghost rows (details where name, contact, and role are all empty)
@@ -2297,7 +2331,7 @@ function updateTagUIOnly() {
   const tagDatalist = document.getElementById("tag-suggestions");
   if (tagDatalist) {
     tagDatalist.innerHTML = "";
-    Object.keys(tagTotals).forEach((tag) => {
+    topTags(tagTotals).forEach(([tag]) => {
       const option = document.createElement("option");
       option.value = tag.replace(/^[#＃]/, "");
       tagDatalist.appendChild(option);
@@ -2414,6 +2448,15 @@ function setCategoryFilter(tag) {
   }
 }
 
+// Largest tags first, capped so thousands of tags never stall the page; the active tag always stays
+const TAG_LIMIT = 100;
+function topTags(tagTotals, activeTag = null) {
+  const sorted = Object.entries(tagTotals).sort((a, b) => b[1].count - a[1].count);
+  const top = sorted.slice(0, TAG_LIMIT);
+  const active = sorted.slice(TAG_LIMIT).find(([tag]) => tag === activeTag);
+  return active ? [...top, active] : top;
+}
+
 function updateCategoryFiltersUI(tagTotals) {
   const container = document.getElementById("category-filters");
   if (!container) return;
@@ -2435,8 +2478,7 @@ function updateCategoryFiltersUI(tagTotals) {
   container.appendChild(allBtn);
 
   // Sort tags by number of people and generate pills (buttons)
-  Object.entries(tagTotals)
-    .sort((a, b) => b[1].count - a[1].count)
+  topTags(tagTotals, currentActiveTag)
     .forEach(([tag, data]) => {
       const isSelected = currentActiveTag === tag;
       const btn = document.createElement("button");
@@ -2534,7 +2576,7 @@ function renderData(focusBlockId = null) {
   const tagDatalist = document.getElementById("tag-suggestions");
   if (tagDatalist) {
     tagDatalist.innerHTML = "";
-    Object.keys(tagTotals).forEach((tag) => {
+    topTags(tagTotals).forEach(([tag]) => {
       const option = document.createElement("option");
       option.value = tag.replace(/^[#＃]/, ""); // Suggest without # during input
       tagDatalist.appendChild(option);
@@ -3228,6 +3270,7 @@ function insertTemplate(templateId) {
   } catch (e) {
     db.run("ROLLBACK;"); // 🔴 Revert on failure
     console.error("Template insertion failed:", e);
+    showToast(window._t("error.tpl_insert_fail"), "⚠️", "error");
   }
 }
 
@@ -3279,6 +3322,7 @@ async function deleteRecord(id, force = false) {
   } catch (e) {
     db.run("ROLLBACK;"); // 🔴 Prevent data loss on failure
     console.error("Failed to delete record:", e);
+    showToast(window._t("error.delete_fail"), "⚠️", "error");
     return;
   }
 
@@ -3328,6 +3372,7 @@ async function sortBlockByDate(blockId) {
   } catch (e) {
     db.run("ROLLBACK;");
     console.error("Failed to reorder", e);
+    showToast(window._t("error.sort_fail"), "⚠️", "error");
   } finally {
     if (updateStmt) updateStmt.free();
   }
@@ -3395,7 +3440,7 @@ function duplicateRecord(id) {
   } catch (e) {
     db.run("ROLLBACK;");
     console.error("Duplicate failed:", e);
-    showToast("Error", "⚠️", "error");
+    showToast(window._t("error.duplicate_fail"), "⚠️", "error");
   } finally {
     if (stmt) stmt.free();
     if (insertStmt) insertStmt.free();
@@ -3461,7 +3506,7 @@ async function savePeopleFile(isSaveAs = false) {
     db.run("VACUUM");
     let data = db.export();
     const versionAtExport = dirtyVersion;
-    const currentPassword = document.getElementById("file-password").value;
+    const currentPassword = normalizePassword(document.getElementById("file-password").value);
     const currentPasswordHash = await sha256(currentPassword);
 
     if (lastSavedPasswordHash !== "" && currentPassword === "") {
@@ -3473,12 +3518,17 @@ async function savePeopleFile(isSaveAs = false) {
     }
 
     if (currentPassword !== "" && currentPasswordHash !== lastSavedPasswordHash) {
+      if (currentPassword.length < MIN_FILE_PASSWORD_LENGTH) {
+        await appAlert(window._t("error.pw_too_short", MIN_FILE_PASSWORD_LENGTH), window._t("error.warning_title"));
+        isSaving = false;
+        return;
+      }
       const confirmPw = await appPrompt(window._t("prompt.pw_new"), "", { type: "password" });
       if (confirmPw === null) {
         isSaving = false;
         return;
       }
-      if (confirmPw !== currentPassword) {
+      if (normalizePassword(confirmPw) !== currentPassword) {
         showToast(
           window._t("error.pw_mismatch"),
           "⚠️",
@@ -3667,7 +3717,7 @@ async function processFileHandle(handle) {
         try {
           Uints = await decryptData(encryptedOriginal, password);
           success = true;
-          openedPassword = password;
+          openedPassword = normalizePassword(password);
         } catch (err) {
           const msg =
             attempt > 0
@@ -5207,21 +5257,11 @@ function saveContactDetail() {
       .querySelector("#detail-emails .detail-email-value")
       ?.value?.trim();
     const mainContact = firstEmail || firstPhone || null;
-    try {
-      db.run("UPDATE records SET contact_info = ? WHERE id = ?", [
-        mainContact,
-        recordId,
-      ]);
-    } catch (e) {}
+    db.run("UPDATE records SET contact_info = ? WHERE id = ?", [mainContact, recordId]);
 
     // Sync records.role as well
     const jobTitle = document.getElementById("detail-job-title")?.value?.trim();
-    try {
-      db.run("UPDATE records SET role = ? WHERE id = ?", [
-        jobTitle || null,
-        recordId,
-      ]);
-    } catch (e) {}
+    db.run("UPDATE records SET role = ? WHERE id = ?", [jobTitle || null, recordId]);
 
     // Sync display name; keep inline hashtags from the previous memo
     const familyName =
@@ -5240,12 +5280,7 @@ function saveContactDetail() {
     const baseName = composeDisplayName(familyName, givenName);
     const keptTags = extractHashtags(previousMemo);
     const fullName = [baseName, ...keptTags].filter(Boolean).join(" ").trim();
-    try {
-      db.run("UPDATE records SET memo = ? WHERE id = ?", [
-        fullName || null,
-        recordId,
-      ]);
-    } catch (e) {}
+    db.run("UPDATE records SET memo = ? WHERE id = ?", [fullName || null, recordId]);
 
     db.run("COMMIT;"); // 🔴 Commit only if all succeed
     setDirty(true);
@@ -5256,7 +5291,7 @@ function saveContactDetail() {
   } catch (e) {
     db.run("ROLLBACK;"); // 🔴 Revert to original state on failure
     console.error("Failed to save contact details:", e);
-    showToast("Error", "⚠️", "error");
+    showToast(window._t("error.detail_save_fail"), "⚠️", "error");
   } finally {
     isSavingDetail = false;
   }

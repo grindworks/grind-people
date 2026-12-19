@@ -21,7 +21,7 @@ It rejects the "data siloing" caused by multi-functional contact management soft
 
 1. **Your Data, Your File (No Subscriptions)**: Everything is saved as a `.people` file on your PC, and your contacts are not sent to third-party servers. The source code is public.
 2. **Install as an App (PWA)**: No PHP or database servers are required. Once installed as an app from your browser, it launches quickly and keeps working without a connection.
-3. **Protected by File System Access API & Strong Encryption**: When saving, it applies strong encryption using `AES-256-GCM` via the Web Crypto API. Without the password the file cannot be read; a weak password can still be guessed, so use a strong one. *(Note: Data cannot be recovered if the password is lost. Chrome/Edge recommended for direct overwrite saving).*
+3. **Protected by File System Access API & Strong Encryption**: When saving, it applies strong encryption using `AES-256-GCM` via the Web Crypto API. Without the password the file cannot be read; a weak password can still be guessed, so use a strong one. New passwords need at least 8 characters. *(Note: Data cannot be recovered if the password is lost. Chrome/Edge recommended for direct overwrite saving).*
 4. **A "Relay Hub" Connecting to OS Standard Address Books (and QR Coder)**: Filter accumulated data by tags and bulk-export in vCard (.vcf) or CSV formats (Google/Outlook, plus dedicated QR Coder support). The detailed contact editor allows for granular data input compliant with vCard standards before exporting. Import the output file to integrate clean data into Apple, Google, or Microsoft contacts. When importing QR Coder history logs, it automatically merges the generation history into contact notes and appends the `#QR-Exported` tag.
 5. **BYO-AI (Bring Your Own AI) Approach**: To keep your data from being sent anywhere you did not choose, it doesn't communicate with external AI APIs. Just copy the built-in prompt and pass it to ChatGPT or Claude to format messy text data (like copied tables or lists) into a clean CSV structure ready for import.
 6. **Block-Editor-Like Input Experience**: Create parent blocks like "Acme Inc." and add members intuitively. Also supports bulk import by dragging and dropping `.vcf` or `.csv` files.
@@ -76,7 +76,7 @@ PHPもデータベースサーバーも不要です。
 ### 3. File System Access API & 強固な暗号化による保護
 
 OSのローカルにあるデータベースファイルをブラウザから直接読み書きします。
-保存時には Web Crypto API を用いた `AES-256-GCM` による強力な暗号化が施されるため、パスワードがなければファイルは読めません。弱いパスワードは推測されるおそれがあるため、強いパスワードを使ってください。
+保存時には Web Crypto API を用いた `AES-256-GCM` による強力な暗号化が施されるため、パスワードがなければファイルは読めません。弱いパスワードは推測されるおそれがあるため、強いパスワードを使ってください。新しく設定するパスワードは8文字以上です。
 
 - **🚨 警告:** パスワードを忘れた場合、暗号化の仕組み上、データの復元は技術的に100%不可能です。パスワードの管理には十分ご注意ください。
 - **💡 推奨ブラウザ:** 直接の上書き保存（File System Access API）をフルサポートしている **Chrome** または **Edge** のご利用を強く推奨します（Safari/Firefoxでは毎回ダウンロード保存となります）。
