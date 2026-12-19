@@ -36,7 +36,7 @@ These rules describe the current direction, not limits on the owner. When the ow
 
 - Build a great product for its genre (utility, pro tool, or game): prioritize genuine user value, delight, and clarity over rigid minimalism.
 - Prefer good defaults and obvious main flows so busy users can start without reading instructions.
-- Implement within the product's current scope (the product rules above); propose changes before writing out-of-scope code. When brainstorming product strategy, features, or monetization, feel free to propose ideas beyond the current scope.
+- The product rules above describe the current scope. Small improvements inside the product's purpose: make them, update the docs and report them. New features, new dependencies and changes of direction: propose first (owner, 2026-12-19). When brainstorming product strategy, features, or monetization, feel free to propose ideas beyond the current scope.
 
 ### 2. Offline is peace
 
@@ -70,14 +70,14 @@ These rules describe the current direction, not limits on the owner. When the ow
 ### 6. Working with AI agents
 
 - Chat explanations in Japanese.
-- Before saying something is done, run all of the product's tests (every suite, not only those near the change; correctness matters more than the time it takes) and exercise the change; report anything left unverified.
+- Before saying something is done, run the tests that cover the change and exercise the change. Run the full suite before a release, and when the change reaches widely or touches how data is saved, moved or deleted (owner, 2026-12-19). Say what was not run or verified.
 - When behavior changes, update the product's docs in the same change.
-- Before every commit, check all of these, and say in the chat that you did:
-  1. All of the product's tests pass (above).
-  2. Docs: search the product's spec and docs (`SPEC.md`, `README.md`, `docs/`, store copy) for what the change touches. Any line the change makes wrong or incomplete is updated in the same commit. A new behavior with no line yet gets one. If nothing needs changing, say which files you searched.
+- Before a commit, check what applies. In the chat, mention only what failed, was skipped or is left unverified (owner, 2026-12-19):
+  1. The tests this change calls for pass (above).
+  2. Docs: search the product's spec and docs (`SPEC.md`, `README.md`, `docs/`, store copy) for what the change touches. Any line the change makes wrong or incomplete is updated in the same commit. A new behavior with no line yet gets one.
   3. Comments: the diff adds none beyond what §5 allows.
   4. The product's own checks named in its product rules (localization, icon) for what the change touches.
-- Changing the current UI or UX (owner, 2026-12-09): never change how an app looks or behaves before the owner has approved a comparison. Show the current design beside each proposal (images rendered from the real app, or a prototype in its real look), let the owner choose, then change only what was chosen. This covers layout, colours, icons, controls, on-screen wording and any behaviour the user sees, including a change made in passing while doing something else. Restoring a design the owner already approved needs no new comparison. A fix that keeps the user's data from being lost or damaged needs no comparison first, even when it changes what the app does (it now refuses a step, say): keep it to the smallest change and say in the report what the user will see differently (owner, 2026-12-15).
+- Changing the current UI or UX (owner, 2026-12-09; loosened 2026-12-19): use your judgment. When it is clear how it should be, make the change and say in the report what the user will see differently; no comparison or approval is needed first. Text cut off, controls that overlap or cannot be used, and anything that could lose or damage the user's data are such cases. When taste decides (colours, a new arrangement, moving or removing a control), or a look the owner chose would change, show the current design beside the proposals (images rendered from the real app, or a prototype in its real look) and let the owner choose. Restoring a design the owner already approved needs no comparison.
 - Commit or push only when asked.
 - One developer: commit small changes straight to `main`. Use a work branch only for a large or risky change, merge it into `main` (fast-forward) once the tests pass, then delete it. No pull requests unless asked (for example, to run a review on the diff).
 - Do not drive the user's screen while they may be using the computer. Prefer tests, background launches, simulators or emulators and off-screen rendering; never send keystrokes that could reach another app.
@@ -85,7 +85,7 @@ These rules describe the current direction, not limits on the owner. When the ow
 - Audit and review findings, including those from other AI tools, are claims to check, not tasks to apply. For each one, confirm that it can really happen (a repro, a failing test, or an order of events the platform actually produces) and how much harm it does. Then fix it, record it as an accepted risk in the product's docs, or reject it, and say which and why.
   - Leave out cases that are extremely unlikely in real use and minor in impact. Do not add code or machinery for them.
   - A case that can lose or corrupt user data (§4), or stop the app from launching, saving or quitting, is never minor.
-  - Fix with the smallest change, and add a test that fails without it.
+  - Fix with the smallest change. Add a test that fails without it when the fault would do harm if it came back (data, calculations, security, crashes); wording and spacing need none (owner, 2026-12-19).
   - When findings keep coming round after round on the same area, stop and ask the owner whether the design should be simpler, instead of adding another fix.
 
 ### 7. Translation
@@ -210,4 +210,4 @@ The four PWAs must feel like one product family. A user who knows one should fin
 - The PWAs have no test suite. Before saying something is done, and before every commit, run `node --check` on every changed script, check the HTML and JSON-LD of a changed page, and exercise the change in a browser.
 - Check that `CACHE_NAME` was bumped when a precached file changed, and that `styles.css` was rebuilt when classes changed.
 - The published copy is in `~/Developer/Grinds/websites/grindsite.com/tools/` (not in git; the owner uploads it). After a change, copy the changed served files there.
-- A commit that changes only documents may skip these checks. Say so in the chat.
+- A commit that changes only documents needs none of these checks.
