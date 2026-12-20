@@ -108,5 +108,5 @@ Shared by Cash, Money, People and QR Coder, so that a user who knows one finds t
 - **Dialogs:** never the browser's `alert`, `confirm` or `prompt`. A confirm gives Cancel the first place and the focus. An error says what happened and what to do next.
 - **Languages:** each app's own section names them. Ask before adding or dropping one.
 - **Checks:** there is no test suite. Run `node --check` on changed scripts, check the HTML and JSON-LD of a changed page, and use the change in a browser.
-- **Publishing:** after a change, copy the changed served files to `~/Developer/Grinds/websites/grindsite.com/tools/<name>/` (not in Git). The owner uploads them.
+- **Publishing:** a change reaches users only after all three steps: bump `CACHE_NAME`, copy the changed served files (`sw.js` too) to `~/Developer/Grinds/websites/grindsite.com/tools/<name>/` (not in Git), and the owner uploads them.
 <!-- /shared:pwa -->
