@@ -61,7 +61,7 @@ Details and reasons: `docs/ai/web.md`, under the same headings. Open the section
 
 ### 2. Offline is peace
 
-- The motto is about a calm life and owning your tools. It is not a ban on the network.
+- The motto is about a calm life and owning your tools. It is not a ban on the network. The motto itself may be used anywhere, headlines included.
 - Never claim a product never connects or works 100% offline (完全オフライン, 通信しない, "no network"). Say what is true: where the data is kept, and that nothing is sent behind the user's back.
 
 ### 3. Pricing and wording
@@ -85,7 +85,7 @@ Details and reasons: `docs/ai/web.md`, under the same headings. Open the section
 
 - Talk to the owner in Japanese, in plain words.
 - Before saying something is done: run the checks that cover the change and try the change itself in a browser, Safari as well as Chrome. Run every check before a release, and when the change reaches widely or touches how data is saved, moved or deleted. A commit of documents only needs none.
-- Checking layout, text and languages is the AI's job. Look at the screens yourself in the languages and widths the change could break. Desktop widths come first; keep phone layouts working, but propose no phone-only polish unless asked.
+- Checking layout, text and languages is the AI's job. Look at the screens yourself in the languages and widths the change could break. Desktop widths come first; fix a phone layout that cannot be used and report it, but propose no phone-only polish unless asked.
 - Update the docs a change makes wrong, in the same commit.
 - Fix with the smallest change. Add a test or check when the fault would do harm if it came back.
 - When asked to commit, use small commits on `main`. No pull requests unless asked.
