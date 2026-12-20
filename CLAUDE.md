@@ -1,1 +1,1 @@
-@AI_RULES.md
+@AGENTS.md
