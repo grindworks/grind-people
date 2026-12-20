@@ -626,6 +626,7 @@ window.requestCustomPrompt = function (
       }
       if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation(); // Otherwise the same key also answers the next dialog
         if (mode !== "alert") btnCancel.click();
         else btnSubmit.click();
       }
@@ -1699,8 +1700,12 @@ async function initSQLite() {
           }
         }
         initialData = Uints;
-      } else {
-        await clearDraft();
+      } else if (!hasAlerted) {
+        if (await appConfirm(window._t("confirm.discard_draft_desc"), window._t("confirm.discard_draft_title"))) {
+          await clearDraft();
+        } else if (!hasAlerted) {
+          await appAlert(window._t("alert.draft_kept"));
+        }
       }
     }
 
