@@ -30,7 +30,7 @@ The long form of the PWA rules in `AGENTS.md`. `AGENTS.md` is what to follow; op
 - Treat opened, dropped, pasted and shared data as untrusted: bound its size, validate it, wrap decryption and parsing (JSON, CSV) in `try...catch`, and fail with a toast or dialog that lets the user retry without reloading.
 - Track unsaved changes with `isDirty` / `setDirty()` and warn before the tab closes. Never rely on async work in `beforeunload` or `visibilitychange` to save data; the browser may kill it. Keep a draft of unsaved work in IndexedDB on debounced timers while the app is active. The draft is not the user's file; saving the file stays an explicit user action.
 - In the apps on `sql.js` (cash, money, people), the SQLite database is the source of truth:
-  - ALWAYS use parameterized queries (`db.prepare("... WHERE id = ?")`). Never interpolate variables into SQL strings.
+  - Always use parameterized queries (`db.prepare("... WHERE id = ?")`). Never interpolate variables into SQL strings.
   - `sql.js` does not auto-persist. Every INSERT, UPDATE or DELETE must call `setDirty(true)`. IndexedDB holds only the draft, saved on `draftTimer`.
   - Do not rely only on HTML attributes (`disabled`, `contenteditable="false"`) to lock a record. Where records can be locked, check the state in SQL before every `UPDATE` or `DELETE`.
   - Never let display formatters (e.g., `Intl.NumberFormat`) hide floating-point error in amounts. For currencies without decimals (such as JPY), round to whole units _before_ saving to the database.
