@@ -1,6 +1,6 @@
 # People AI Rules
 
-For every AI tool (Claude, Codex, Gemini and others). Read this whole file before starting; it is short on purpose. Open the details only for the part you are about to change:
+For every AI tool (Claude, Gemini and others). Read this whole file before starting; it is short on purpose. Open the details only for the part you are about to change:
 
 - `docs/ai/this-app.md`: details of People (values, formats, known gaps).
 - `docs/ai/web.md`: details shared by the Grind web products.
