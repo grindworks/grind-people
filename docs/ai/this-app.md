@@ -23,3 +23,12 @@ Values, formats, past faults and reasons for this product. `AGENTS.md` is what t
 
 - `sw.js` has an inline offline fallback page with Japanese text. It stays: it is shown only when the app cannot load.
 - Japanese fallback text in `index.html` (shown only before `lang/` loads) and Japanese comments in `main.js` stay: `web.md` §5 do not require rewriting existing comments.
+
+## Opening, saving and the kept backup
+
+- Opening a file replaces the open one only after the new file proves readable: a plain `records` table with integer ids, and settings that load. On any failure the open file, its name and its password stay.
+- The field being edited is committed to the old file first, and the old rows are removed before the new ones are drawn, because row ids repeat across files.
+- Text typed into an add row but not added keeps the file marked as unsaved after a save, with a message.
+- A backup the user chose to keep at startup (`keepStoredDraft`) survives opening and saving files. Only a newer backup replaces it.
+- Read edited text with `textContent`, never `innerText`: `innerText` is empty for a block that `content-visibility` skips, and an empty row is deleted.
+- Saving the details dialog rebuilds the display name only when the family or given name was edited there.

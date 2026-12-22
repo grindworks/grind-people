@@ -146,6 +146,7 @@ export default {
     "toast.downloaded": "Downloaded data as '{0}'",
     "error.write_denied": "Write permission denied",
     "error.write_permission": "Could not get write permission. The browser may have revoked it.\n\nPlease try 'Save As'.",
+    "toast.pending_entry": "Saved, but some typed text has not been added yet. Press Enter in that row to add it, then save again.",
     "toast.saved_to": "Saved data to '{0}'",
     "error.save_fail": "Failed to save. Your edits are still in memory — try Save As or check disk permission.",
     "error.invalid_people_file": "This file is not a valid People database. Your current data was kept.",

@@ -12,9 +12,12 @@ let totalAnimationId = null; // ID to prevent multiple animation triggers
 let draftTimer = null; // Timer for draft autosave
 let dirtyVersion = 0; // Incremented on every edit to detect changes made while a draft save is in flight
 let statusTimeoutId = null; // Timer ID for status bar notification
+let isSwitchingFile = false; // Set while another file replaces the open one so old fields do not write into it
+let keepStoredDraft = false; // The user chose to keep the stored backup; only a newer backup may replace it
 let isSaving = false; // Flag to prevent multiple execution of save processing
 let lastSavedPasswordHash = ""; // Retain password hash (Avoid keeping plaintext)
 let preDetailActiveElement = null; // Focused element just before opening detail modal
+let originalDetailName = ""; // Family and given name as shown when the detail modal opened
 let originalDetailDataSnapshot = null; // Snapshot to detect 'no changes' in Detail Modal
 
 const isMac =
@@ -95,13 +98,22 @@ function normalizeBirthdayForInput(value) {
   return "";
 }
 
+// Accept only a plain records table with integer ids
 function isPeopleDatabase(database) {
   if (!database) return false;
   try {
+    const table = database.exec(
+      "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'records'",
+    );
     const res = database.exec("PRAGMA table_info(records)");
-    if (!res || !res.length || !res[0].values) return false;
+    if (!table.length || !res || !res.length || !res[0].values) return false;
     const columns = res[0].values.map((col) => col[1]);
-    return columns.includes("id") && columns.includes("memo");
+    const required = ["id", "parent_id", "memo", "created_at", "sort_order"];
+    if (!required.every((name) => columns.includes(name))) return false;
+    const unsafe = database.exec(
+      "SELECT 1 FROM records WHERE typeof(id) <> 'integer' OR typeof(parent_id) NOT IN ('integer', 'null') LIMIT 1",
+    );
+    return unsafe.length === 0;
   } catch (e) {
     return false;
   }
@@ -258,6 +270,7 @@ async function saveDraft(uints) {
   if (hasAlerted) return;
   const idb = await openDB();
   const tx = idb.transaction(STORE_NAME, "readwrite");
+  keepStoredDraft = false;
   tx.objectStore(STORE_NAME).put(uints, "latest_draft");
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
@@ -281,7 +294,7 @@ async function loadDraft() {
 }
 
 async function clearDraft() {
-  if (hasAlerted) return;
+  if (hasAlerted || keepStoredDraft) return;
   try {
     const idb = await openDB();
     const tx = idb.transaction(STORE_NAME, "readwrite");
@@ -1704,6 +1717,7 @@ async function initSQLite() {
         if (await appConfirm(window._t("confirm.discard_draft_desc"), window._t("confirm.discard_draft_title"))) {
           await clearDraft();
         } else if (!hasAlerted) {
+          keepStoredDraft = true;
           await appAlert(window._t("alert.draft_kept"));
         }
       }
@@ -1722,7 +1736,7 @@ async function initSQLite() {
       } catch (dbError) {
         console.error("Failed to restore the draft.", dbError);
         await appAlert(window._t("error.draft_corrupted"), window._t("error.fatal_title"));
-        await clearDraft();
+        keepStoredDraft = true; // Never delete a backup that could not be read
         db = new SQL.Database();
         db.run(`
           CREATE TABLE IF NOT EXISTS records (
@@ -2045,8 +2059,9 @@ function autoSuggestRole(memoInput) {
 }
 
 // --- In-Place Edit Feature ---
+// Callers pass textContent: innerText is empty while content-visibility skips an off-screen block
 function updateRecord(id, field, newValue, element) {
-  if (!db) return;
+  if (!db || isSwitchingFile) return;
 
   // SQL Injection prevention using whitelist
   const allowedFields = ["contact_info", "memo", "role", "created_at", "tags"];
@@ -2169,7 +2184,9 @@ function updateRecord(id, field, newValue, element) {
 
         if (!hasDetails) {
           // Safely complete the current blur event or focus move by delegating asynchronously, then restore focus
+          const editedDb = db;
           setTimeout(async () => {
+            if (db !== editedDb) return; // Another file was opened; its row has the same id
             const parentIdForFocus = pId;
             await deleteRecord(id, true);
 
@@ -2231,7 +2248,7 @@ function updateRecord(id, field, newValue, element) {
 
   // ★ Recalculate and redraw only when contact or date changes
   if (field === "contact_info" || field === "memo" || field === "role") {
-    if (element && element.innerText !== val) {
+    if (element && element.textContent !== val) {
       element.innerText = val !== null ? val : "";
     }
   } else if (field === "tags" || (field === "memo" && /[#＃]/.test(val))) {
@@ -2518,14 +2535,15 @@ function renderData(focusBlockId = null) {
   if (res.length > 0 && res[0].values) {
     records = res[0].values.map(
       ([id, parent_id, memo, contactInfo, created_at, role, tags]) => {
+        const text = (v) => (v === null || v === undefined ? null : String(v));
         return {
-          id,
-          parent_id,
-          memo,
-          contact_info: contactInfo,
-          created_at,
-          role,
-          tags,
+          id: Number(id),
+          parent_id: parent_id === null ? null : Number(parent_id),
+          memo: text(memo),
+          contact_info: text(contactInfo),
+          created_at: text(created_at),
+          role: text(role),
+          tags: text(tags),
           children: [],
         };
       },
@@ -3013,11 +3031,11 @@ class="text-base sm:text-xs text-slate-600 bg-slate-100 border border-slate-200 
         <div class="flex items-center flex-1 min-w-0 max-md:contents">
           ${avatarHtml}
           ${roleDisp}
-            <span data-id="${item.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group\\\\/item').querySelector('[data-field=\\'contact_info\\']'));}" onblur="updateRecord(${item.id}, 'memo', this.innerText, this)" class="select-text text-slate-700 font-medium block min-w-0 flex-1 max-md:order-1 max-md:pl-0 truncate outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors empty:inline-block empty:min-w-16 empty:bg-slate-100 empty:before:text-slate-400 empty:before:text-xs empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.enter_name'))}">${escapeHtml(item.memo)}</span>
+            <span data-id="${item.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();window.focusAndSelectAll(this.closest('.group\\\\/item').querySelector('[data-field=\\'contact_info\\']'));}" onblur="updateRecord(${item.id}, 'memo', this.textContent, this)" class="select-text text-slate-700 font-medium block min-w-0 flex-1 max-md:order-1 max-md:pl-0 truncate outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors empty:inline-block empty:min-w-16 empty:bg-slate-100 empty:before:text-slate-400 empty:before:text-xs empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.enter_name'))}">${escapeHtml(item.memo)}</span>
         </div>
         <div class="flex items-center md:space-x-4 ml-auto shrink-0 min-w-0 max-md:contents">
           <!-- ★ This is the contact display field for existing members -->
-          <span data-id="${item.id}" data-field="contact_info" contenteditable="true" inputmode="email" autocapitalize="off" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" onblur="updateRecord(${item.id}, 'contact_info', this.innerText, this)" class="select-text font-mono text-base sm:text-sm tracking-tight text-slate-600 outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors block truncate max-w-[62%] md:max-w-[220px] max-md:order-2 max-md:min-w-0 max-md:pr-0 empty:inline-block empty:min-w-20 empty:bg-slate-100 empty:before:text-slate-300 empty:before:text-xs empty:before:font-sans empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.tel_email_short'))}">${escapeHtml(item.contact_info || "")}</span>
+          <span data-id="${item.id}" data-field="contact_info" contenteditable="true" inputmode="email" autocapitalize="off" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();this.blur();}" onblur="updateRecord(${item.id}, 'contact_info', this.textContent, this)" class="select-text font-mono text-base sm:text-sm tracking-tight text-slate-600 outline-none focus:bg-primary-50 focus:ring-2 focus:ring-primary/25 px-1 rounded cursor-text transition-colors block truncate max-w-[62%] md:max-w-[220px] max-md:order-2 max-md:min-w-0 max-md:pr-0 empty:inline-block empty:min-w-20 empty:bg-slate-100 empty:before:text-slate-300 empty:before:text-xs empty:before:font-sans empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.tel_email_short'))}">${escapeHtml(item.contact_info || "")}</span>
           <div class="flex items-center space-x-1 max-md:order-5 max-md:ml-auto max-md:-mr-2 md:opacity-0 md:group-hover/item:opacity-100 focus-within:opacity-100 transition-opacity">
             <!-- ★ Expanded touch target (p-2) -->
             <button tabindex="-1" onclick="shareContact(${item.id})" aria-label="${window._t("aria.share")}" class="text-slate-300 hover:text-primary focus:outline-none focus:ring-2 focus:ring-primary/30 rounded p-2 transition-colors" title="${window._t("title.share_vcard")}">
@@ -3053,7 +3071,7 @@ class="text-base sm:text-xs text-slate-600 bg-slate-100 border border-slate-200 
         <div class="flex items-center gap-3 max-sm:order-1 max-sm:flex-1 max-sm:min-w-0">
           <svg id="block-icon-${block.id}" class="w-5 h-5 text-slate-400 transition-transform duration-200 shrink-0" style="transform: ${iconRotation};"><use href="#icon-chevron-down"></use></svg>
           <!-- ★ Prevent iOS focus bug using select-text -->
-          <h2 data-id="${block.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); const form = document.getElementById('block-form-${block.id}'); if(form){ window.focusAndSelectAll(form.querySelector('.item-memo')); } else { this.blur(); } }" onblur="updateRecord(${block.id}, 'memo', this.innerText, this)" class="select-text text-xl font-extrabold text-slate-900 tracking-tight outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 px-1 rounded cursor-text truncate transition-colors empty:inline-block empty:min-w-24 empty:bg-slate-200 empty:before:text-slate-400 empty:before:text-sm empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.group_name'))}">${escapeHtml(block.memo)}</h2>
+          <h2 data-id="${block.id}" data-field="memo" contenteditable="true" spellcheck="false" oninput="if(this.innerText.trim() === '' || this.innerHTML === '<br>') this.innerHTML = ''; setDirty(true);" onpaste="handlePlainTextPaste(event)" ondrop="event.preventDefault();" onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault(); const form = document.getElementById('block-form-${block.id}'); if(form){ window.focusAndSelectAll(form.querySelector('.item-memo')); } else { this.blur(); } }" onblur="updateRecord(${block.id}, 'memo', this.textContent, this)" class="select-text text-xl font-extrabold text-slate-900 tracking-tight outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 px-1 rounded cursor-text truncate transition-colors empty:inline-block empty:min-w-24 empty:bg-slate-200 empty:before:text-slate-400 empty:before:text-sm empty:before:font-normal empty:before:pointer-events-none empty:focus:before:opacity-50" data-empty-text="✎ ${escapeHtml(window._t('placeholder.group_name'))}">${escapeHtml(block.memo)}</h2>
         </div>
 
         <!-- ★ Dedicated tag input field -->
@@ -3459,6 +3477,24 @@ function duplicateRecord(id) {
 }
 
 // 4. [Core] Save using File System Access API
+// Text typed into an add row or the new-block field but not added yet is not in the saved file
+function keepPendingEntryUnsaved() {
+  const pending = Array.from(
+    document.querySelectorAll(
+      "#new-block-memo, #blocks-container .item-memo, #blocks-container .item-contact",
+    ),
+  ).some((el) => el.value.trim() !== "");
+  if (!pending) return;
+  setDirty(true);
+  showToast(window._t("toast.pending_entry"), "⚠️", "warning");
+}
+
+// Commit the field being edited to the open file before another file replaces it
+function commitActiveEdit() {
+  const el = document.activeElement;
+  if (el && el.hasAttribute("data-field") && typeof el.blur === "function") el.blur();
+}
+
 async function savePeopleFile(isSaveAs = false) {
   if (!db) return;
   if (isSaving) return;
@@ -3617,6 +3653,7 @@ async function savePeopleFile(isSaveAs = false) {
           window._t("toast.downloaded", escapeHtml(a.download)),
           '<span class="text-emerald-400">💾</span>',
         );
+        keepPendingEntryUnsaved();
         showSaveSuccessFeedback();
         lastSavedPasswordHash = currentPasswordHash;
         return;
@@ -3655,6 +3692,7 @@ async function savePeopleFile(isSaveAs = false) {
       window._t("toast.saved_to", escapeHtml(fileHandle.name)),
       '<span class="text-emerald-400">💾</span>',
     );
+    keepPendingEntryUnsaved();
     showSaveSuccessFeedback();
     lastSavedPasswordHash = currentPasswordHash;
   } catch (err) {
@@ -3687,6 +3725,7 @@ async function savePeopleFile(isSaveAs = false) {
 
 // 5. [Core] Common logic for file reading
 async function processFileHandle(handle) {
+  commitActiveEdit();
   const statusEl = document.getElementById("status");
   if (statusEl) {
     statusEl.innerHTML = `<svg class="w-3 h-3 text-white animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span data-i18n="status.loading_file">${window._t("status.loading_file")}</span>`;
@@ -3762,8 +3801,10 @@ async function processFileHandle(handle) {
     db = newDb;
     try {
       migrateDatabase();
+      loadSettingsFromDb(); // Reflect file-specific settings to UI
     } catch (migrateErr) {
       db = previousDb;
+      if (previousDb) loadSettingsFromDb();
       try {
         newDb.close();
       } catch (e) {}
@@ -3775,7 +3816,15 @@ async function processFileHandle(handle) {
       } catch (e) {}
     }
 
-    loadSettingsFromDb(); // Reflect file-specific settings to UI
+    // Block ids repeat across files: drop the old elements so nothing typed in them reaches the new file
+    isSwitchingFile = true;
+    try {
+      document.querySelectorAll('#blocks-container > [id^="block-"]').forEach((el) => el.remove());
+      const newBlockInput = document.getElementById("new-block-memo");
+      if (newBlockInput) newBlockInput.value = "";
+    } finally {
+      isSwitchingFile = false;
+    }
 
     // 🎯 Completely reset global state on file switch to prevent data corruption
     collapsedBlocks.clear();
@@ -3810,6 +3859,7 @@ async function processFileHandle(handle) {
 
 // 5.1 Load using File System Access API from the 'Open' button
 async function loadPeopleFile() {
+  commitActiveEdit();
   if (isDirty) {
     const isConfirmed = await appConfirm(window._t("confirm.discard_changes"), window._t("confirm.title"));
     if (!isConfirmed) {
@@ -5083,6 +5133,7 @@ function showContactDetail(recordId) {
   }, 100);
 
   originalDetailDataSnapshot = JSON.stringify(getDetailFormData());
+  originalDetailName = [fNameEl.value.trim(), gNameEl.value.trim()].join("\n");
 }
 
 function getDetailFormData() {
@@ -5288,7 +5339,11 @@ function saveContactDetail() {
     }
     const baseName = composeDisplayName(familyName, givenName);
     const keptTags = extractHashtags(previousMemo);
-    const fullName = [baseName, ...keptTags].filter(Boolean).join(" ").trim();
+    // The list may hold a newer display name than the name fields; rebuild it only when they were edited
+    const isNameEdited = [familyName, givenName].join("\n") !== originalDetailName;
+    const fullName = isNameEdited
+      ? [baseName, ...keptTags].filter(Boolean).join(" ").trim()
+      : previousMemo;
     db.run("UPDATE records SET memo = ? WHERE id = ?", [fullName || null, recordId]);
 
     db.run("COMMIT;"); // 🔴 Commit only if all succeed
@@ -6190,12 +6245,12 @@ function loadCustomDict() {
       if (Array.isArray(parsed)) {
         // Migrate from old format (array of strings) to new format (array of objects)
         if (parsed.length > 0 && typeof parsed[0] === "string") {
-          customRoleDict = parsed.map((name) => {
+          customRoleDict = parsed.filter((name) => typeof name === "string").map((name) => {
             const mappedName = roleTranslationMap[name] || name;
             return { name: mappedName, hidden: false };
           });
         } else {
-          customRoleDict = parsed.map((item) => {
+          customRoleDict = parsed.filter((item) => item && typeof item.name === "string").map((item) => {
             if (roleTranslationMap[item.name]) item.name = roleTranslationMap[item.name];
             return item;
           });
