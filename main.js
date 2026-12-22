@@ -137,18 +137,39 @@ function unescapeVCardValue(value) {
     .replace(/\u0000/g, "\\");
 }
 
-function decodeQuotedPrintable(str) {
+function decodeQuotedPrintable(str, charset = "utf-8") {
   const packed = String(str || "")
     .replace(/=\r?\n/g, "")
     .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) =>
       String.fromCharCode(parseInt(hex, 16)),
     );
+  const bytes = Uint8Array.from(packed, (c) => c.charCodeAt(0));
   try {
-    const bytes = Uint8Array.from(packed, (c) => c.charCodeAt(0));
-    return new TextDecoder("utf-8").decode(bytes);
+    return new TextDecoder(charset).decode(bytes);
   } catch (e) {
-    return packed;
+    return new TextDecoder("utf-8").decode(bytes); // Unknown charset name
   }
+}
+
+// Files from older phones and mail apps are not always UTF-8
+function decodeVCardFile(buffer) {
+  const decode = (charset) => new TextDecoder(charset, { fatal: true }).decode(buffer);
+  try {
+    return decode("utf-8");
+  } catch (e) {}
+  const western = new TextDecoder("windows-1252").decode(buffer);
+  const declared = western.match(/;CHARSET="?([\w-]+)/i);
+  if (declared && !/^utf-?8$/i.test(declared[1])) {
+    try {
+      return decode(declared[1]);
+    } catch (e) {}
+  }
+  try {
+    const japanese = decode("shift_jis");
+    // Accented Western text can pass as Shift_JIS, but not as kana or a run of kanji
+    if (isJapaneseUi() || /[\u3040-\u30ff]|[\u4e00-\u9fff]{2}/.test(japanese)) return japanese;
+  } catch (e) {}
+  return western;
 }
 
 let customRoleDict = []; // Custom role dictionary array
@@ -366,12 +387,8 @@ function setDirty(state) {
               "shadow-[0_0_8px_var(--color-amber-500)]",
               "shadow-[0_0_8px_var(--color-emerald-400)]",
             );
+            // The badge stays: only the backup is saved, not the file
             setTimeout(() => {
-              // Fade out afterwards (unless new edits arrived in the meantime)
-              if (dirtyVersion === snapshotVersion) {
-                badge.classList.add("hidden");
-                badge.classList.remove("flex");
-              }
               dot.classList.replace("bg-emerald-400", "bg-amber-500");
               dot.classList.replace(
                 "shadow-[0_0_8px_var(--color-emerald-400)]",
@@ -844,7 +861,7 @@ document.addEventListener("paste", async (e) => {
     e.preventDefault();
     const contacts = parseVCardText(text);
     if (contacts.length > 0) {
-      const isConfirmed = await appConfirm(window._t("confirm.import_vcard_desc", contacts.length), window._t("confirm.import_vcard_title"));
+      const isConfirmed = await confirmVCardImport(contacts);
       if (isConfirmed) executeVCardImport(contacts);
     } else {
       showToast(window._t("error.vcard_parse"), "⚠️", "error");
@@ -996,6 +1013,16 @@ async function decryptWithExactPassword(encryptedData, password) {
 // --------------------------------------
 
 // Ensure database backward compatibility (schema migration)
+// Remove legacy localStorage settings once a saved file holds them
+function clearMigratedSettings() {
+  try {
+    for (const key of db.copiedLegacySettings || []) localStorage.removeItem(key);
+    db.copiedLegacySettings = [];
+  } catch (e) {
+    // Blocked site data must not make a finished save look failed
+  }
+}
+
 function migrateDatabase() {
   if (!db) return;
   try {
@@ -1126,8 +1153,8 @@ function migrateDatabase() {
 
             if (!exists) {
               insertStmt.run([key, oldVal]);
-              localStorage.removeItem(key); // Erase old data after extraction is complete
-              setDirty(true);
+              // Keep the localStorage copy until a file save (clearMigratedSettings), so nothing is lost
+              db.copiedLegacySettings = [...(db.copiedLegacySettings || []), key];
             }
           }
         }
@@ -1259,12 +1286,77 @@ function setContactField(
   );
 }
 
-function clearContactFieldsByKey(recordId, fieldKey) {
-  if (!db) return;
-  db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = ?", [
-    recordId,
-    fieldKey,
-  ]);
+// Update, remove or add one field; `current` is the row shown to the user, if any
+function replaceContactField(recordId, current, fieldKey, value, fieldType = "other", sortOrder = 0) {
+  const val = String(value ?? "").trim();
+  if (!current) setContactField(recordId, fieldKey, val, fieldType, sortOrder);
+  else if (!val) db.run("DELETE FROM contact_fields WHERE id = ?", [current.id]);
+  else if (val !== current.field_value) {
+    db.run("UPDATE contact_fields SET field_value = ? WHERE id = ?", [val, current.id]);
+  }
+}
+
+// Smart Paste writes "email / phone"; split it unless a kind repeats, then keep the whole value
+function splitContactInfo(contactInfo) {
+  const whole = String(contactInfo || "").trim();
+  if (!whole) return [];
+  const toPart = (value) => ({ key: value.includes("@") ? "email" : "phone", value });
+  const parts = whole
+    .split(/\s+\/\s+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .map(toPart);
+  const kinds = new Set(parts.map((x) => x.key));
+  return parts.length > 1 && kinds.size === parts.length ? parts : [toPart(whole)];
+}
+
+// Groups the app creates for imports are not companies
+function getGroupCompany(groupName) {
+  const name = stripHashtags(groupName);
+  return ["vCard Import", "CSV Import", "vCardインポート", "CSVインポート", "Pasted Contacts"].includes(name)
+    ? ""
+    : name;
+}
+
+const isAddressField = (field) => field.field_key.startsWith("addr_");
+
+// Contacts can hold several addresses; group their parts by type and number
+function getContactAddresses(fields) {
+  const addresses = new Map();
+  fields.filter(isAddressField).forEach((f) => {
+    const type = f.field_type || "home";
+    const order = f.sort_order ?? 0;
+    const id = `${type}\0${order}`;
+    if (!addresses.has(id)) addresses.set(id, { type, order, parts: {} });
+    addresses.get(id).parts[f.field_key] = f;
+  });
+  return [...addresses.values()];
+}
+
+// The one address the details dialog shows: the first home address, else the first address
+function getMainAddress(fields) {
+  const addresses = getContactAddresses(fields);
+  return (
+    addresses.find((a) => a.type === "home") ||
+    addresses[0] || { type: "home", order: 0, parts: {} }
+  );
+}
+
+// Family and given name for exports: the name fields, else the display name split
+function getExportName(fields, memo) {
+  const get = (key) => stripHashtags(fields.find((f) => f.field_key === key)?.field_value);
+  const family = get("family_name");
+  const given = get("given_name");
+  return family || given ? { family, given } : splitDisplayName(memo);
+}
+
+// Emails or phones for exports; the list value is used only when no field holds that kind
+function getExportContacts(fields, key, contactInfo) {
+  const found = fields.filter((f) => f.field_key === key && f.field_value);
+  if (found.length) return found.map((f) => ({ value: f.field_value, type: f.field_type || "other" }));
+  return splitContactInfo(contactInfo)
+    .filter((part) => part.key === key)
+    .map((part) => ({ value: part.value, type: key === "email" ? "work" : "mobile" }));
 }
 
 // vCard Parser: vCard text -> Record array
@@ -1295,7 +1387,7 @@ function parseVCardText(text) {
     .map((c) => "BEGIN:VCARD" + c);
   for (const card of cards) {
     if (!card.match(/BEGIN:VCARD/i)) continue;
-    const contact = { fields: [], displayName: "", org: "" };
+    const contact = { fields: [], displayName: "", org: "", tags: [] };
 
     // 💡 Fix: Prevent catastrophic backtracking by unfolding lines first, then purging with a simpler regex
     const unfolded = card.replace(/\r?\n[ \t]/g, "");
@@ -1332,7 +1424,10 @@ function parseVCardText(text) {
           p === "ENCODING=QUOTED-PRINTABLE" ||
           p.includes("QUOTED-PRINTABLE"),
       );
-      if (isQp) value = decodeQuotedPrintable(value);
+      if (isQp) {
+        const charset = params.find((p) => p.startsWith("CHARSET="));
+        value = decodeQuotedPrintable(value, charset ? charset.slice(8).replace(/"/g, "") : "utf-8");
+      }
       // N, ORG and ADR are split on unescaped semicolons before unescaping each part
       const rawValue = value;
       if (propName !== "NOTE") value = unescapeVCardValue(value);
@@ -1425,7 +1520,8 @@ function parseVCardText(text) {
             .map((t) => t.toLowerCase());
           const at = adrTypes.includes("work") ? "work" : "home";
           const addrParts = [
-            ["addr_street", ap[2]],
+            // P.O. box and building have no field of their own
+            ["addr_street", [ap[0], ap[2], ap[1]].filter(Boolean).join(" ")],
             ["addr_city", ap[3]],
             ["addr_region", ap[4]],
             ["addr_postal", ap[5]],
@@ -1446,6 +1542,11 @@ function parseVCardText(text) {
           if (bday.length === 8 && /^\d{8}$/.test(bday)) {
             bday = `${bday.substring(0,4)}-${bday.substring(4,6)}-${bday.substring(6,8)}`;
           }
+          // Apple writes a birthday without a year as 1604
+          const omittedYear = params.find((p) => p.startsWith("X-APPLE-OMIT-YEAR="))?.slice(18);
+          if (omittedYear && bday.startsWith(`${omittedYear}-`)) {
+            bday = `--${bday.slice(omittedYear.length + 1)}`;
+          }
           contact.fields.push({ key: "birthday", value: bday, type: "other" });
           break;
         }
@@ -1457,6 +1558,19 @@ function parseVCardText(text) {
           });
           break;
         }
+        case "ANNIVERSARY":
+        case "X-ANNIVERSARY":
+          contact.fields.push({ key: "anniversary", value, type: "other" });
+          break;
+        case "CATEGORIES":
+          contact.tags.push(
+            ...rawValue
+              .replace(/\\,/g, "\u0001")
+              .split(",")
+              .map((tag) => unescapeVCardValue(tag).replace(/^[#＃]|[\s　,、\u0001]+/g, ""))
+              .filter(Boolean),
+          );
+          break;
         case "URL":
           contact.fields.push({ key: "url", value, type: typeVal });
           break;
@@ -1508,6 +1622,16 @@ function parseVCardText(text) {
   return contacts;
 }
 
+// Show the first names, so garbled text is noticed before the import
+function confirmVCardImport(contacts) {
+  const names = contacts.slice(0, 3).map((c) => c.displayName || window._t("label.unnamed"));
+  if (contacts.length > 3) names.push("…");
+  return appConfirm(
+    `${window._t("confirm.import_vcard_desc", contacts.length)}\n\n${names.join("\n")}`,
+    window._t("confirm.import_vcard_title"),
+  );
+}
+
 // Execute vCard import
 async function importVCardFile(file) {
   if (!file) return;
@@ -1527,18 +1651,12 @@ async function importVCardFile(file) {
   }
   if (!db) return;
   const buffer = await file.arrayBuffer();
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
-  } catch (e) {
-    text = new TextDecoder("shift_jis").decode(buffer);
-  }
-  const contacts = parseVCardText(text);
+  const contacts = parseVCardText(decodeVCardFile(buffer));
   if (contacts.length === 0) {
     showToast(window._t("error.vcard_parse"), "⚠️", "error");
     return;
   }
-  const isConfirmed = await appConfirm(window._t("confirm.import_vcard_desc", contacts.length), window._t("confirm.import_vcard_title"));
+  const isConfirmed = await confirmVCardImport(contacts);
   if (!isConfirmed) return;
 
   executeVCardImport(contacts);
@@ -1551,8 +1669,25 @@ function executeVCardImport(contacts) {
   let skipCount = 0;
   try {
     checkStmt = db.prepare(
-      "SELECT 1 FROM records WHERE memo = ? AND IFNULL(contact_info, '') = IFNULL(?, '') LIMIT 1",
+      "SELECT id FROM records WHERE memo = ? AND IFNULL(contact_info, '') = IFNULL(?, '')",
     );
+    // Two people may share a name: without an email or phone, only the same details make a duplicate
+    const signature = (values) => JSON.stringify([...new Set(values)].sort());
+    const isDuplicate = (name, contactInfo, contact) => {
+      const ids = [];
+      try {
+        checkStmt.bind([name, contactInfo]);
+        while (checkStmt.step()) ids.push(checkStmt.get()[0]);
+      } finally {
+        checkStmt.reset();
+      }
+      if (contactInfo) return ids.length > 0;
+      const incoming = signature(contact.fields.map((f) => `${f.key}:${String(f.value).trim()}`));
+      return ids.some(
+        (id) =>
+          signature(getContactFields(id).map((f) => `${f.field_key}:${f.field_value}`)) === incoming,
+      );
+    };
     // Group by organization
     const orgMap = new Map();
     contacts.forEach((c) => {
@@ -1583,13 +1718,10 @@ function executeVCardImport(contacts) {
         const role = titleField?.value || null;
 
         // Duplicate check
-        checkStmt.bind([name, contactInfo]);
-        if (checkStmt.step()) {
-          checkStmt.reset();
+        if (isDuplicate(name, contactInfo, contact)) {
           skipCount++;
-          continue; // Skip because it's a duplicate
+          continue;
         }
-        checkStmt.reset();
 
         if (!parentId) {
           db.run("INSERT INTO records (memo, contact_info) VALUES (?, ?)", [
@@ -1602,8 +1734,8 @@ function executeVCardImport(contacts) {
         }
 
         db.run(
-          "INSERT INTO records (parent_id, memo, contact_info, role) VALUES (?, ?, ?, ?)",
-          [parentId, name, contactInfo, role],
+          "INSERT INTO records (parent_id, memo, contact_info, role, tags) VALUES (?, ?, ?, ?, ?)",
+          [parentId, name, contactInfo, role, [...new Set(contact.tags)].join(", ") || null],
         );
         const cRes = db.exec("SELECT last_insert_rowid()");
         const childId = cRes[0]?.values?.[0]?.[0];
@@ -2119,31 +2251,26 @@ function updateRecord(id, field, newValue, element) {
 
     // Complete synchronization with EAV table (contact_fields)
     if (field === "role") {
-      clearContactFieldsByKey(id, "job_title");
-      if (val) setContactField(id, "job_title", val, "other", 0);
+      // Later titles are not shown in the list; keep them
+      const title = getContactFields(id).find((x) => x.field_key === "job_title");
+      replaceContactField(id, title, "job_title", val);
     } else if (field === "contact_info") {
-      // 💡 Fix: Identify the type from the safely backed up previous value to avoid accidentally deleting the other contact
-      const oldVal = oldValForEAV;
-      // Smart Paste writes "email / phone"; split it unless a kind repeats, then keep the whole value
-      const classify = (v) => {
-        const parts = String(v || "")
-          .split(/\s+\/\s+/)
-          .map((x) => x.trim())
-          .filter(Boolean)
-          .map((x) => ({ key: x.includes("@") ? "email" : "phone", value: x }));
-        const kinds = new Set(parts.map((x) => x.key));
-        if (parts.length > 1 && kinds.size === parts.length) return parts;
-        const whole = String(v || "").trim();
-        return whole ? [{ key: whole.includes("@") ? "email" : "phone", value: whole }] : [];
-      };
-      const oldParts = classify(oldVal);
-      const newParts = classify(val);
-      const touchedKeys = new Set([...oldParts, ...newParts].map((x) => x.key));
-      for (const k of touchedKeys) {
-        db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = ? AND sort_order = 0", [id, k]);
+      // The list may show only one of several contacts, so change only what it showed
+      const newParts = splitContactInfo(val);
+      for (const old of splitContactInfo(oldValForEAV)) {
+        const shown = getContactFields(id).find(
+          (x) => x.field_key === old.key && String(x.field_value).trim() === old.value,
+        );
+        if (!shown) continue;
+        const index = newParts.findIndex((x) => x.key === old.key);
+        replaceContactField(id, shown, old.key, index === -1 ? "" : newParts.splice(index, 1)[0].value);
       }
       for (const part of newParts) {
-        setContactField(id, part.key, part.value, part.key === "email" ? "work" : "mobile", 0);
+        const same = getContactFields(id).filter((x) => x.field_key === part.key);
+        if (same.some((x) => String(x.field_value).trim() === part.value)) continue;
+        // Put it first, so it stays the main contact
+        const order = same.length ? Math.min(...same.map((x) => x.sort_order ?? 0)) - 1 : 0;
+        setContactField(id, part.key, part.value, part.key === "email" ? "work" : "mobile", order);
       }
     }
     db.run("COMMIT;");
@@ -3495,10 +3622,41 @@ function commitActiveEdit() {
   if (el && el.hasAttribute("data-field") && typeof el.blur === "function") el.blur();
 }
 
+// Size and time of the open file as this tab last read or wrote it
+let knownFileState = null;
+
+async function rememberFileState(handle, file = null) {
+  try {
+    const current = file || (await handle.getFile());
+    knownFileState = { handle, size: current.size, lastModified: current.lastModified };
+  } catch (e) {
+    knownFileState = null;
+  }
+}
+
+// Ask before replacing changes that another app, tab or synced device made to the open file
+async function confirmFileUnchanged(handle) {
+  if (!knownFileState || knownFileState.handle !== handle) return true;
+  let current;
+  try {
+    current = await handle.getFile();
+  } catch (e) {
+    return true; // Missing or unreadable: the write below reports it
+  }
+  if (
+    current.size === knownFileState.size &&
+    current.lastModified === knownFileState.lastModified
+  ) {
+    return true;
+  }
+  return appConfirm(window._t("confirm.changed_elsewhere", handle.name));
+}
+
 async function savePeopleFile(isSaveAs = false) {
   if (!db) return;
   if (isSaving) return;
   isSaving = true;
+  let targetFileHandle = fileHandle; // Another file may be opened while a dialog waits
 
   // Cancel pending autosave in the background if manual save is triggered
   if (draftTimer) {
@@ -3614,13 +3772,13 @@ async function savePeopleFile(isSaveAs = false) {
       }
     };
 
-    if (isSaveAs || !fileHandle || fileHandle.isDummy) {
+    if (isSaveAs || !targetFileHandle || targetFileHandle.isDummy) {
       if ("showSaveFilePicker" in window) {
         try {
-          fileHandle = await window.showSaveFilePicker({
+          targetFileHandle = await window.showSaveFilePicker({
             suggestedName:
-              fileHandle && fileHandle.name
-                ? fileHandle.name
+              targetFileHandle && targetFileHandle.name
+                ? targetFileHandle.name
                 : "Contacts.people",
             types: [
               {
@@ -3629,6 +3787,7 @@ async function savePeopleFile(isSaveAs = false) {
               },
             ],
           });
+          fileHandle = targetFileHandle;
         } catch (err) {
           console.log("Save cancelled.", err);
           return;
@@ -3639,34 +3798,39 @@ async function savePeopleFile(isSaveAs = false) {
         const a = document.createElement("a");
         a.href = url;
         a.download =
-          fileHandle && fileHandle.name ? fileHandle.name : "Contacts.people";
+          targetFileHandle && targetFileHandle.name ? targetFileHandle.name : "Contacts.people";
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
 
-        if (dirtyVersion === versionAtExport) {
-          setDirty(false);
-          await clearDraft();
-        }
         showToast(
           window._t("toast.downloaded", escapeHtml(a.download)),
           '<span class="text-emerald-400">💾</span>',
         );
-        keepPendingEntryUnsaved();
+        // The browser does not report a cancelled download, so keep the backup until the user confirms
+        if (
+          dirtyVersion === versionAtExport &&
+          (await appConfirm(window._t("confirm.mark_downloaded_saved")))
+        ) {
+          setDirty(false);
+          await clearDraft();
+          clearMigratedSettings();
+          lastSavedPasswordHash = currentPasswordHash;
+          keepPendingEntryUnsaved();
+        }
         showSaveSuccessFeedback();
-        lastSavedPasswordHash = currentPasswordHash;
         return;
       }
     }
 
-    if (fileHandle && !fileHandle.isDummy) {
+    if (targetFileHandle && !targetFileHandle.isDummy) {
       try {
-        const permission = await fileHandle.queryPermission({
+        const permission = await targetFileHandle.queryPermission({
           mode: "readwrite",
         });
         if (permission !== "granted") {
-          const request = await fileHandle.requestPermission({
+          const request = await targetFileHandle.requestPermission({
             mode: "readwrite",
           });
           if (request !== "granted") {
@@ -3679,9 +3843,13 @@ async function savePeopleFile(isSaveAs = false) {
       }
     }
 
-    const writable = await fileHandle.createWritable();
+    if (!(await confirmFileUnchanged(targetFileHandle))) return;
+
+    const writable = await targetFileHandle.createWritable();
     await writable.write(data);
     await writable.close();
+    await rememberFileState(targetFileHandle);
+    clearMigratedSettings();
     // Edits made while saving are not in the file; keep them marked as unsaved
     if (dirtyVersion === versionAtExport) {
       setDirty(false);
@@ -3689,7 +3857,7 @@ async function savePeopleFile(isSaveAs = false) {
     }
 
     showToast(
-      window._t("toast.saved_to", escapeHtml(fileHandle.name)),
+      window._t("toast.saved_to", escapeHtml(targetFileHandle.name)),
       '<span class="text-emerald-400">💾</span>',
     );
     keepPendingEntryUnsaved();
@@ -3725,6 +3893,11 @@ async function savePeopleFile(isSaveAs = false) {
 
 // 5. [Core] Common logic for file reading
 async function processFileHandle(handle) {
+  // The save in progress still uses the open file's password and unsaved state
+  if (isSaving) {
+    showToast(window._t("toast.wait_for_save"), "⚠️", "warning");
+    return;
+  }
   commitActiveEdit();
   const statusEl = document.getElementById("status");
   if (statusEl) {
@@ -3836,6 +4009,7 @@ async function processFileHandle(handle) {
 
     // Set handle before UI update to reflect correct filename
     fileHandle = handle;
+    rememberFileState(handle, file);
     setDirty(false);
     await clearDraft();
 
@@ -3985,7 +4159,7 @@ function generateVCardData(items) {
 
     // Remove hashtags (like #Organizer) from names and organizations
     let cleanName = stripHashtags(rawName);
-    let cleanOrg = stripHashtags(org);
+    let cleanOrg = getGroupCompany(org);
     let cleanRole = role || "";
     let cleanContact = contactInfo || "";
 
@@ -4106,7 +4280,7 @@ function generateVCardData(items) {
             wroteEmail = true;
             break;
           case "phone":
-            let telType = "CELL";
+            let telType = t === "OTHER" ? "VOICE" : "CELL";
             if (t === "WORK") telType = "WORK";
             else if (t === "HOME") telType = "HOME";
             else if (t === "FAX_WORK") telType = "FAX,WORK";
@@ -4127,7 +4301,17 @@ function generateVCardData(items) {
             vcardData += `NOTE:${escapedV}\r\n`;
             break;
           case "birthday":
-            vcardData += `BDAY:${v}\r\n`;
+            const yearless = v.match(/^--(\d{2})-?(\d{2})$/);
+            vcardData += yearless
+              ? `BDAY;X-APPLE-OMIT-YEAR=1604:1604-${yearless[1]}-${yearless[2]}\r\n`
+              : `BDAY:${v}\r\n`;
+            break;
+          case "anniversary":
+            vcardData += `X-ANNIVERSARY:${v}\r\n`;
+            break;
+          case "job_title":
+            // The first title is the role written above
+            if (v !== cleanRole) vcardData += `TITLE:${v}\r\n`;
             break;
           case "social_x":
           case "social_facebook":
@@ -4297,40 +4481,16 @@ function exportQRCoderCSV() {
 
       const fields = getContactFields(id);
 
-      let lastName = "", firstName = "", company = org || "", phone = "", email = "", address = "";
-
-      const getField = (key) => {
-        const f = fields.find(f => f.field_key === key);
-        return f ? f.field_value : "";
-      };
-
-      lastName = getField("family_name");
-      firstName = getField("given_name");
-
-      // Fallback when name is not split
-      if (!lastName && !firstName && memo) {
-        // Clean name with tags removed
-        const cleanName = memo.replace(/[#＃][^\s　,、。\.・()（）「」]+/g, "").trim();
-        const parts = cleanName.split(/[\s　]+/);
-        if (parts.length > 1) {
-          lastName = parts[0];
-          firstName = parts.slice(1).join(" ");
-        } else {
-          lastName = cleanName;
-        }
-      }
-
-      if (getField("company")) company = getField("company");
-
-      email = getField("email") || (contact && contact.includes("@") ? contact : "");
-      phone = getField("phone") || (contact && !contact.includes("@") ? contact : "");
-
-      const postal = getField("addr_postal");
-      const region = getField("addr_region");
-      const city = getField("addr_city");
-      const street = getField("addr_street");
-      const country = getField("addr_country");
-      address = [postal, region, city, street, country].filter(Boolean).join(" ");
+      const name = getExportName(fields, memo);
+      const company = fields.find((f) => f.field_key === "company")?.field_value || getGroupCompany(org);
+      const phones = getExportContacts(fields, "phone", contact);
+      const phone = phones.find((p) => !p.type.startsWith("fax"))?.value || "";
+      const email = getExportContacts(fields, "email", contact)[0]?.value || "";
+      const mainAddress = getMainAddress(fields).parts;
+      const address = ["addr_postal", "addr_region", "addr_city", "addr_street", "addr_country"]
+        .map((key) => mainAddress[key]?.field_value)
+        .filter(Boolean)
+        .join(" ");
 
       // Unify logic with vCard output to ensure inline hashtags are never missed
       const allTags = getMergedTags(memo, itemTags, org, orgTags);
@@ -4340,8 +4500,8 @@ function exportQRCoderCSV() {
         memo ? memo.replace(/[#＃][^\s　,、。\.・()（）「」]+/g, "").trim() : "", // Name
         role || "", // Memo
         finalTags, // Tags
-        lastName,
-        firstName,
+        name.family,
+        name.given,
         company,
         phone,
         email,
@@ -4672,7 +4832,6 @@ async function executeCSVImport() {
 
   let successCount = 0;
   let skipCount = 0;
-  let suggestStmt = null;
   let insertStmt = null;
   let checkStmt = null;
 
@@ -4699,19 +4858,12 @@ async function executeCSVImport() {
     if (!parentId) throw new Error("親IDの取得に失敗しました");
 
     try {
-      suggestStmt = db.prepare(
-        "SELECT role FROM records WHERE parent_id IS NOT NULL AND memo = ? AND role IS NOT NULL AND role != '' ORDER BY id DESC LIMIT 1",
-      );
-    } catch (e) {
-      console.warn("Failed to prepare the position suggestion SQL", e);
-    }
-
-    try {
       insertStmt = db.prepare(
         "INSERT INTO records (parent_id, memo, contact_info, created_at, role) VALUES (?, ?, ?, ?, ?)",
       );
       checkStmt = db.prepare(
-        "SELECT 1 FROM records WHERE memo = ? AND IFNULL(contact_info, '') = IFNULL(?, '') LIMIT 1",
+        // Two people may share a name: without an email or phone, the role must match too
+        "SELECT 1 FROM records WHERE memo = ?1 AND IFNULL(contact_info, '') = ?2 AND (?2 <> '' OR IFNULL(role, '') = ?3) LIMIT 1",
       );
     } catch (e) {
       console.warn("Failed to prepare the import SQL", e);
@@ -4741,7 +4893,7 @@ async function executeCSVImport() {
       // OK if either Name (memo) or Contact Info (contactInfo) is filled
       if (memo !== "" || contactInfo !== "") {
         if (checkStmt) {
-          checkStmt.bind([memo, contactInfo]);
+          checkStmt.bind([memo, contactInfo, roleStr]);
           if (checkStmt.step()) {
             checkStmt.reset();
             skipCount++;
@@ -4761,17 +4913,6 @@ async function executeCSVImport() {
           );
         }
 
-        let finalRoleStr = roleStr;
-        if (!finalRoleStr && memo && suggestStmt) {
-          try {
-            suggestStmt.bind([memo]);
-            if (suggestStmt.step()) finalRoleStr = suggestStmt.get()[0];
-          } catch (e) {
-          } finally {
-            suggestStmt.reset();
-          }
-        }
-
         let finalDateStr = "";
         if (dateStr && !isNaN(parsedDate.getTime())) {
           // Manually stringify in local time to prevent date shift caused by timezones
@@ -4787,7 +4928,7 @@ async function executeCSVImport() {
               memo,
               contactInfo,
               finalDateStr,
-              finalRoleStr,
+              roleStr,
             ]);
             successCount++;
           } catch (e) {
@@ -4823,7 +4964,6 @@ async function executeCSVImport() {
     showToast(window._t("error.import_fail"), "⚠️", "error");
     console.error(err);
   } finally {
-    if (suggestStmt) suggestStmt.free();
     if (insertStmt) insertStmt.free();
     if (checkStmt) checkStmt.free();
   }
@@ -4887,12 +5027,11 @@ async function executeQRCoderHistoryImport(data, headers) {
           let newNoteText = historyText;
 
           if (existingNote && existingNote.field_value) {
-            if (existingNote.field_value.includes(historyText)) continue;
+            if (fields.some((f) => f.field_key === "note" && String(f.field_value).includes(historyText))) continue;
             newNoteText = existingNote.field_value + "\n\n" + historyText;
           }
 
-          db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key = 'note'", [recId]);
-          setContactField(recId, "note", newNoteText, "other", 0);
+          replaceContactField(recId, existingNote, "note", newNoteText);
 
           // Merge tags (change tag names depending on language)
           const exportTag = window._t("tag.qr_exported");
@@ -4983,6 +5122,7 @@ const DETAIL_FIELD_MAP = {
   "detail-job-title": "job_title",
   "detail-addr-postal": "addr_postal",
   "detail-addr-region": "addr_region",
+  "detail-addr-city": "addr_city",
   "detail-addr-street": "addr_street",
   "detail-addr-country": "addr_country",
   "detail-social-line": "social_line",
@@ -4992,6 +5132,13 @@ const DETAIL_FIELD_MAP = {
   "detail-birthday": "birthday",
   "detail-note": "note",
 };
+
+// The stored field a dialog input shows. The rest of the contact is kept as it is on save
+function findDetailField(fields, fieldKey) {
+  return fieldKey.startsWith("addr_")
+    ? getMainAddress(fields).parts[fieldKey]
+    : fields.find((f) => f.field_key === fieldKey);
+}
 
 function showContactDetail(recordId) {
   preDetailActiveElement = document.activeElement;
@@ -5031,31 +5178,19 @@ function showContactDetail(recordId) {
 
   const fields = getContactFields(recordId);
 
-  // Set single field (prefer home address / first URL; preserve others on save)
   for (const [elId, fieldKey] of Object.entries(DETAIL_FIELD_MAP)) {
     const el = document.getElementById(elId);
     if (!el) continue;
-    let f;
-    if (fieldKey.startsWith("addr_")) {
-      f =
-        fields.find(
-          (x) => x.field_key === fieldKey && (x.field_type || "home") === "home",
-        ) || fields.find((x) => x.field_key === fieldKey);
-    } else if (fieldKey === "url") {
-      f = fields.find((x) => x.field_key === "url");
-    } else if (fieldKey === "birthday") {
-      f = fields.find((x) => x.field_key === "birthday");
+    const f = findDetailField(fields, fieldKey);
+    if (fieldKey === "birthday") {
       const raw = f?.field_value || "";
       const normalized = normalizeBirthdayForInput(raw);
       el.value = normalized;
       if (raw && !normalized) el.dataset.preserveValue = raw;
       else delete el.dataset.preserveValue;
       continue;
-    } else {
-      f = fields.find((x) => x.field_key === fieldKey);
     }
-    if (el.tagName === "TEXTAREA") el.value = f?.field_value || "";
-    else el.value = f?.field_value || "";
+    el.value = f?.field_value || "";
   }
 
   // Get main data from records table (entered in the list)
@@ -5143,6 +5278,16 @@ function getDetailFormData() {
     data.push(el.value);
   }
   return data;
+}
+
+function hasUnsavedDetail() {
+  const modal = document.getElementById("contact-detail-modal");
+  return (
+    !!modal &&
+    !modal.classList.contains("hidden") &&
+    !!originalDetailDataSnapshot &&
+    originalDetailDataSnapshot !== JSON.stringify(getDetailFormData())
+  );
 }
 
 async function closeContactDetail(checkChanges = true) {
@@ -5254,32 +5399,9 @@ function saveContactDetail() {
     );
     if (!recordId || !db) throw new Error("Invalid ID or DB");
 
-    // Delete only fields the modal owns. Keep non-home addresses and extra URLs.
-    const scalarKeys = Object.values(DETAIL_FIELD_MAP).filter(
-      (k) => !k.startsWith("addr_") && k !== "url",
-    );
-    if (scalarKeys.length) {
-      const placeholders = scalarKeys.map(() => "?").join(",");
-      db.run(
-        `DELETE FROM contact_fields WHERE record_id = ? AND field_key IN (${placeholders})`,
-        [recordId, ...scalarKeys],
-      );
-    }
-    // The modal has no city field and edits only the first home address; keep everything else
-    const addrKeys = Object.values(DETAIL_FIELD_MAP).filter((k) => k.startsWith("addr_"));
-    db.run(
-      `DELETE FROM contact_fields WHERE record_id = ? AND field_key IN (${addrKeys.map(() => "?").join(",")}) AND IFNULL(field_type, 'home') = 'home' AND sort_order = 0`,
-      [recordId, ...addrKeys],
-    );
-    db.run(
-      "DELETE FROM contact_fields WHERE record_id = ? AND field_key = 'url' AND sort_order = 0",
-      [recordId],
-    );
-    db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key IN ('phone', 'email')", [
-      recordId,
-    ]);
-
-    // Save single field
+    // Change only the fields the dialog showed; second notes, titles, URLs and addresses stay
+    const before = getContactFields(recordId);
+    const mainAddress = getMainAddress(before);
     for (const [elId, fieldKey] of Object.entries(DETAIL_FIELD_MAP)) {
       const el = document.getElementById(elId);
       if (!el) continue;
@@ -5287,11 +5409,17 @@ function saveContactDetail() {
       if (fieldKey === "birthday" && !val && el.dataset.preserveValue) {
         val = el.dataset.preserveValue;
       }
-      if (val) {
-        const ft = fieldKey.startsWith("addr_") ? "home" : "other";
-        setContactField(recordId, fieldKey, val, ft, 0);
+      const shown = findDetailField(before, fieldKey);
+      if (fieldKey.startsWith("addr_")) {
+        replaceContactField(recordId, shown, fieldKey, val, mainAddress.type, mainAddress.order);
+      } else {
+        replaceContactField(recordId, shown, fieldKey, val);
       }
     }
+
+    db.run("DELETE FROM contact_fields WHERE record_id = ? AND field_key IN ('phone', 'email')", [
+      recordId,
+    ]);
 
     // Save phone number
     const phoneRows = document.querySelectorAll("#detail-phones > div");
@@ -5393,43 +5521,58 @@ function exportPlatformCSV(platform) {
       }
 
       const fields = getContactFields(id);
-      const usedFields = new Set();
+      const name = getExportName(fields, memo);
+      const isFax = (type) => type.startsWith("fax");
+      // Give each contact the column of its own type first, then an empty column. Outlook names its
+      // columns, so a fax number never goes into a voice column there
+      const assign = (key, contacts) => {
+        const columns = headers.filter((h) => map[h].key === key);
+        const values = {};
+        const rest = contacts.filter((c) => {
+          const column = columns.find((h) => map[h].type === c.type && !values[h]);
+          if (column) values[column] = c.value;
+          return !column;
+        });
+        rest.forEach((c) => {
+          const column = columns.find(
+            (h) => !values[h] && (isGoogle || isFax(map[h].type) === isFax(c.type)),
+          );
+          if (column) values[column] = c.value;
+        });
+        return values;
+      };
+      const contactValues = {
+        ...assign("email", getExportContacts(fields, "email", contact)),
+        ...assign("phone", getExportContacts(fields, "phone", contact)),
+      };
+      // An address is one unit: never fill one column set from two addresses
+      const addresses = getContactAddresses(fields);
+      const addressOf = {};
+      ["work", "home"].forEach((type) => {
+        const index = addresses.findIndex((x) => x.type === type);
+        if (index !== -1) addressOf[type] = addresses.splice(index, 1)[0];
+      });
+      if (isGoogle) {
+        ["work", "home"].forEach((type) => {
+          if (!addressOf[type]) addressOf[type] = addresses.shift();
+        });
+      }
+      const valuesOf = (key) =>
+        fields.filter((f) => f.field_key === key && f.field_value).map((f) => String(f.field_value));
+
       const row = headers.map((h) => {
-        const m = map[h];
-        const match = fields.find(
-          (f) =>
-            f.field_key === m.key &&
-            (m.type ? f.field_type === m.type : true) &&
-            !usedFields.has(f.id),
-        ) || fields.find(
-          (f) =>
-            f.field_key === m.key &&
-            !usedFields.has(f.id)
-        );
-        if (match) {
-          usedFields.add(match.id);
-          return match.field_value;
-        }
-
-        if (m.key === "given_name") return memo || "";
-        if (m.key === "company") return org || "";
-        if (m.key === "job_title") return role || "";
-        if (
-          m.key === "email" &&
-          (m.order === undefined || m.order === 0) &&
-          contact &&
-          contact.includes("@")
-        )
-          return contact;
-        if (
-          m.key === "phone" &&
-          (m.order === undefined || m.order === 0) &&
-          contact &&
-          !contact.includes("@")
-        )
-          return contact;
-
-        return "";
+        const { key, type } = map[h];
+        if (key === "email" || key === "phone") return contactValues[h] || "";
+        if (key.startsWith("addr_")) return addressOf[type]?.parts[key]?.field_value || "";
+        if (key === "family_name") return name.family;
+        if (key === "given_name") return name.given;
+        if (key === "note") return valuesOf(key).join("\n\n");
+        const value = valuesOf(key)[0] || "";
+        if (key === "company") return value || getGroupCompany(org);
+        if (key === "job_title") return value || role || "";
+        // Outlook cannot read a birthday without a year
+        if (key === "birthday" && !isGoogle && value.startsWith("--")) return "";
+        return value;
       });
       if (row.some((v) => v)) rows.push(row);
     }
@@ -5682,7 +5825,12 @@ function getDynamicCommands() {
 }
 
 function getFilteredCommands(query) {
-  const normalize = (text) => (text || "").normalize("NFKC").toLowerCase();
+  // Hiragana and katakana match each other
+  const normalize = (text) =>
+    String(text || "")
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60));
   const terms = normalize(query)
     .split(/[\s　]+/)
     .filter(Boolean);
@@ -5707,11 +5855,11 @@ function getFilteredCommands(query) {
     try {
       // Remove WHERE condition and fetch all records with parents
       stmt = db.prepare(
-        `SELECT c.id, c.memo, p.memo, p.id, c.contact_info, c.role, c.tags FROM records c JOIN records p ON c.parent_id = p.id WHERE c.parent_id IS NOT NULL`,
+        `SELECT c.id, c.memo, p.memo, p.id, c.contact_info, c.role, c.tags, (SELECT group_concat(field_value, ' ') FROM contact_fields WHERE record_id = c.id) FROM records c JOIN records p ON c.parent_id = p.id WHERE c.parent_id IS NOT NULL`,
       );
       while (stmt.step()) {
-        const [id, name, org, , contact, role, tags] = stmt.get();
-        const targetText = normalize((name || "") + " " + (contact || "") + " " + (org || "") + " " + (role || "") + " " + (tags || ""));
+        const [id, name, org, , contact, role, tags, details] = stmt.get();
+        const targetText = normalize((name || "") + " " + (contact || "") + " " + (org || "") + " " + (role || "") + " " + (tags || "") + " " + (details || ""));
 
         // Match against fully normalized text on the JS side
         if (terms.every((term) => targetText.includes(term))) {
@@ -6510,7 +6658,7 @@ function loadSettingsFromDb() {
 
 // Warning on page leave (Prevent unsaved data)
 window.addEventListener("beforeunload", (e) => {
-  if (isDirty) {
+  if (isDirty || hasUnsavedDetail()) {
     e.preventDefault();
     e.returnValue = window._t("alert.unsaved_changes");
     return window._t("alert.unsaved_changes");
@@ -6700,18 +6848,11 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     // 1. Force commit (Blur) focused inline edits to reflect in DB
     const activeEl = document.activeElement;
-    if (activeEl && typeof activeEl.blur === "function" && activeEl.tagName !== "BODY" && activeEl.id !== "cmd-input") {
+    if (activeEl && typeof activeEl.blur === "function" && activeEl.tagName !== "BODY" && activeEl.id !== "cmd-input" && !activeEl.closest("#contact-detail-modal")) {
       activeEl.blur();
     }
 
-    // 2. If Detail Modal is open and editing, execute 'Save' in background to reflect in DB
-    const detailModal = document.getElementById("contact-detail-modal");
-    if (detailModal && !detailModal.classList.contains("hidden")) {
-      const currentDataSnapshot = JSON.stringify(getDetailFormData());
-      if (originalDetailDataSnapshot && originalDetailDataSnapshot !== currentDataSnapshot) {
-        saveContactDetail();
-      }
-    }
+    // 2. Leave an open details dialog alone: switching tabs must not save it or close it
 
     // 3. Emergency backup of committed latest DB to IndexedDB (Fail-safe)
     if (isDirty && db && !hasAlerted) {
@@ -6968,6 +7109,10 @@ function showUpdateToast() {
 
 // Activate the waiting worker only after the draft is safe, then reload once it controls the page
 async function applyAppUpdate() {
+  if (hasUnsavedDetail()) {
+    await closeContactDetail(true);
+    if (hasUnsavedDetail()) return;
+  }
   if (isDirty && !(await flushDraftNow())) {
     showToast(window._t("update.save_first"), "⚠️", "warning");
     return;
