@@ -48,6 +48,7 @@ The one place to be strict. These lines hold like Always, in every task.
 - **Code from outside:** take it from its official source, pin the version and check the published checksum or signature where there is one. Never run a downloaded script you have not read.
 - **A weakness you find:** tell the owner at once, in the chat. A private repository may record it in its docs. Never describe an open or accepted weakness where the public can read it (a public repository, its commits and issues, a page): record it in the private `~/Developer/Grinds/grind-design/SECURITY_NOTES.md` instead. A commit that fixes one says what changed, not how to attack it.
 - **A secret found in Git, a log or a page:** tell the owner and push nothing until it is dealt with. Removing the line is not enough; the secret itself must be replaced.
+- **Git hooks stop secrets:** `grind-template/Scripts/check-secrets.py` checks every commit and push for Team IDs, keys and private files. Never skip it with `--no-verify`, remove it or loosen it to get past it: take the value out, or tell the owner. A fresh clone needs `--install` once.
 <!-- /shared:intro -->
 
 ## People
